@@ -1780,14 +1780,14 @@
       // mais novos primeiro) em vez de baixar o rastreio inteiro. Os pedidos da Helen do dia ficam
       // nas últimas páginas e voltam a cada ~5 atualizações.
       let r;
+      let rep = [];
+      const hoje = SkylineDash.todayISO();
       try {
         // 1º: aparelhos com pedido de peça HOJE (relatório de reparo) que o cache ainda não tem atualizados
         //     → busca dirigida só nas páginas dessas OS (1 ou 2 consultas)
         const k = `ev|${JSON.stringify({})}`;
         const reg = SkylineRastreio._mem[k] || (await SkylineRastreio._idbGet(k)) || { itens: [] };
         const porOs = new Map((reg.itens || []).map((x) => [String(x.os || "").toUpperCase(), x]));
-        const hoje = SkylineDash.todayISO();
-        let rep = [];
         try { rep = SkylineDash.normalizeRows(await SkylineDash.fetchWebhook(API_URL)); } catch (_) { rep = []; }
         const precisa = rep.filter((raw) => {
           const dp = raw?.DATA_PEDIDO_SANKHYA;
@@ -1799,11 +1799,11 @@
         r = precisa.length ? await SkylineRastreio.buscarPorOs(precisa, { max: 2 }) : await SkylineRastreio.rodizio({ ultimas: 5 });
       } catch (e) { r = null; }
       const itens = r?.itens || [];
-      if (!itens.length) throw new Error("rastreio ainda sem dados (limite do WMS)");
       rodizioInfo = r;
       compraRows = eventosDeCompra(itens);
       carregarPrecoRef(); // em segundo plano (só refina a divisão do gasto entre as peças)
-      return SkylineRastreio.pedidosDePeca(itens).map((p) => ({
+      // TODAS as peças pedidas de cada OS (1 linha por peça — os_peca_id do WMS)
+      const linhas = SkylineRastreio.pedidosDePeca(itens).map((p) => ({
         id: p.id,
         nr: p.nr,
         serial: p.serial,
@@ -1816,6 +1816,24 @@
         solicitante: p.solicitante,
         status_sankhya: "sucesso"
       }));
+      // OS com pedido hoje que o WMS ainda não trouxe (limite de consultas): entra provisoriamente com a
+      // peça do relatório de reparo; na próxima consulta é trocada por TODAS as peças dela.
+      const osNoWms = new Set(linhas.map((l) => String(l.id || "").toUpperCase()));
+      rep.forEach((raw) => {
+        const dp = raw?.DATA_PEDIDO_SANKHYA;
+        const os = String(raw?.hu || "").toUpperCase();
+        if (!dp || !os || osNoWms.has(os) || SkylineDash.toLocalDateStr(dp) !== hoje) return;
+        const peca = raw.peca_requisitada || "—";
+        linhas.push({
+          id: raw.hu, nr: raw.NR ?? null, serial: raw.serial ?? null, data_pedido_sankhya: dp,
+          produto_requisitado_id: raw.produto_requisitado_id || `desc:${peca}`, descricao: peca,
+          aparelho: raw.descricao || "", marca: SkylineDash.normalizeBrandName(raw.descricao || "") || "—",
+          categoria: categorizePeca(peca), solicitante: raw.Nome_solicitante_peca || "—", status_sankhya: "sucesso",
+          provisoria: true
+        });
+      });
+      if (!linhas.length) throw new Error("rastreio ainda sem dados (limite do WMS)");
+      return linhas;
     }
 
     async function loadData() {
