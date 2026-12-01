@@ -223,7 +223,7 @@ const SkylineRastreio = {
     const tentadas = new Set();
     let proxOff = null, chamadas = 0, mudou = false;
     while (pend.size && chamadas < max) {
-      const alvo = [...pend].sort()[0];
+      const alvo = [...pend][0]; // na ordem pedida (ex.: pedido de peça mais recente primeiro)
       let off = proxOff != null ? proxOff : estimar(num(alvo));
       proxOff = null;
       if (tentadas.has(off)) break;

@@ -11,7 +11,7 @@
   <script src="skyline-version.js?v=3"></script>
   <script src="skyline-dash.js?v=110"></script>
   <script src="skyline-chaves.js?v=3"></script>
-  <script src="skyline-rastreio.js?v=13"></script>
+  <script src="skyline-rastreio.js?v=14"></script>
   <style>
     :root {
       --gp-page: #694992;
@@ -601,6 +601,12 @@
       .gp-panel .chart-box { min-height: 240px; }
       .gp-compras { flex: 0 0 auto; }
     }
+    .tab-hora { overflow-x: auto; margin-top: 6px; }
+    .tab-hora table { border-collapse: collapse; width: 100%; font-size: 0.78rem; text-align: center; }
+    .tab-hora th, .tab-hora td { padding: 3px 4px; border-bottom: 1px solid rgba(105,73,146,0.14); white-space: nowrap; }
+    .tab-hora th { color: #6b5b7a; font-weight: 800; }
+    .tab-hora td.l { text-align: left; font-weight: 800; color: #2d1f42; }
+    .tab-hora td.v { font-weight: 800; color: #694992; }
   </style>
 </head>
 <body class="dash-page gestao-pecas-page">
@@ -659,14 +665,14 @@
 
     <section class="gp-kpi-row">
       <div class="gp-kpi">
-        <div class="label">Peças no período</div>
+        <div class="label">Peças compradas no período</div>
         <div class="value" id="kpiPeriodo">0</div>
         <div class="hint" id="kpiPeriodoHint">Cada peça solicitada</div>
       </div>
       <div class="gp-kpi">
-        <div class="label">Peças hoje</div>
+        <div class="label">Peças compradas hoje</div>
         <div class="value" id="kpiHoje">0</div>
-        <div class="hint" id="kpiHojeHint">Peças pedidas hoje</div>
+        <div class="hint" id="kpiHojeHint">Pedidos de compra feitos hoje (Helen)</div>
       </div>
       <div class="gp-kpi">
         <div class="label">Aparelhos no período</div>
@@ -674,7 +680,7 @@
         <div class="hint" id="kpiAparelhosHint">OS distintas</div>
       </div>
       <div class="gp-kpi compra comprada" title="Peças com o evento RECEBER na Gestão de Peças do WMS (compra efetivada: a peça chegou)">
-        <div class="label">Peças compradas</div>
+        <div class="label">Peças recebidas</div>
         <div class="value" id="kpiCompradas">—</div>
         <div class="hint" id="kpiCompradasHint">Recebidas no período</div>
       </div>
@@ -697,8 +703,9 @@
 
     <section class="gp-compras">
       <div class="gp-panel">
-        <h2><span>Peças pedidas e compras</span><span class="agrup" id="comprasAgrupLabel"></span></h2>
+        <h2><span>Peças compradas por hora (pedido feito) × recebidas</span><span class="agrup" id="comprasAgrupLabel"></span></h2>
         <div class="chart-box"><canvas id="chartCompras"></canvas></div>
+        <div id="tabHora" class="tab-hora"></div>
       </div>
       <div class="gp-panel">
         <h2><span>Gasto com peças (R$)</span><span class="agrup" id="gastoAgrupLabel"></span></h2>
@@ -1663,6 +1670,16 @@
         serie[r.tipo][i]++;
         if (r.tipo === "comprada") gasto[i] += r.valor || 0;
       });
+      // 01/12: tabela de 1 em 1 hora (compradas = pedidos feitos · recebidas)
+      const tabHora = document.getElementById("tabHora");
+      if (tabHora) {
+        if (modo === "hora") {
+          const usados = baldes.map((b, i) => i).filter((i) => pedidas[i] || serie.comprada[i]);
+          tabHora.innerHTML = usados.length ? `<table><tr><th></th>${usados.map((i) => `<th>${baldes[i].label}</th>`).join("")}<th>Total</th></tr>
+            <tr><td class="l">Compradas</td>${usados.map((i) => `<td class="v">${pedidas[i] || "—"}</td>`).join("")}<td class="v">${pedidas.reduce((a, v) => a + v, 0)}</td></tr>
+            <tr><td class="l">Recebidas</td>${usados.map((i) => `<td>${serie.comprada[i] || "—"}</td>`).join("")}<td>${serie.comprada.reduce((a, v) => a + v, 0)}</td></tr></table>` : "";
+        } else tabHora.innerHTML = "";
+      }
       document.getElementById("comprasAgrupLabel").textContent =
         { hora: "por hora", dia: "por dia", semana: "por semana", mes: "por mês" }[modo];
 
@@ -1677,8 +1694,8 @@
         data: {
           labels: baldes.map((b) => b.label),
           datasets: [
-            { label: "Pedidas", data: pedidas, backgroundColor: SKY.accent, borderRadius: 3, maxBarThickness: 26 },
-            { label: "Compradas", data: serie.comprada, backgroundColor: SKY.primary, borderRadius: 3, maxBarThickness: 26 },
+            { label: "Compradas (pedido)", data: pedidas, backgroundColor: SKY.accent, borderRadius: 3, maxBarThickness: 26 },
+            { label: "Recebidas", data: serie.comprada, backgroundColor: SKY.primary, borderRadius: 3, maxBarThickness: 26 },
             { label: "Aceitas", data: serie.aceita, backgroundColor: SKY.green, borderRadius: 3, maxBarThickness: 26 },
             { label: "Recusadas", data: serie.recusada, backgroundColor: SKY.red, borderRadius: 3, maxBarThickness: 26 }
           ]
@@ -1777,7 +1794,8 @@
           if (!dp || SkylineDash.toLocalDateStr(dp) !== hoje || !raw.hu) return false;
           const x = porOs.get(String(raw.hu).toUpperCase());
           return !x || !x.__em || x.__em < new Date(dp).getTime();
-        }).map((raw) => raw.hu);
+        }).sort((a, b) => String(b.DATA_PEDIDO_SANKHYA).localeCompare(String(a.DATA_PEDIDO_SANKHYA))) // pedido mais recente primeiro
+          .map((raw) => raw.hu);
         r = precisa.length ? await SkylineRastreio.buscarPorOs(precisa, { max: 2 }) : await SkylineRastreio.rodizio({ ultimas: 5 });
       } catch (e) { r = null; }
       const itens = r?.itens || [];
