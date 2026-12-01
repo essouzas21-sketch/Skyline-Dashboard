@@ -9,7 +9,7 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
   <script src="skyline-version.js?v=3"></script>
-  <script src="skyline-dash.js?v=100"></script>
+  <script src="skyline-dash.js?v=109"></script>
   <style>
     :root {
       --tr-page: #694992;
@@ -1138,7 +1138,7 @@
           .sort((a, b) => b[1] - a[1]);
         byUser = masked.concat(rest).slice(0, TOP_N);
       } else {
-        byUser = SkylineDash.aggregateCount(rows, (r) => r.usuario).slice(0, TOP_N);
+        byUser = SkylineDash.aggregateCount(rows, (r) => r.usuario).filter(([u]) => u && u !== "—").slice(0, TOP_N);
       }
       // Todos os colaboradores do período (não só o top): Colaborador | Triagens | %
       // Colaborador → quantidade de aparelhos (IMEI distintos) que ele bipou na Triagem
@@ -1147,9 +1147,11 @@
         if (!porUsuario.has(r.usuario)) porUsuario.set(r.usuario, new Set());
         porUsuario.get(r.usuario).add(chaveAparelho(r));
       });
-      const allUsers = APPLY_MASK
+      // 30/11: não mostra "Sem colaborador informado" — só os colaboradores identificados
+      const allUsers = (APPLY_MASK
         ? byUser
-        : [...porUsuario.entries()].map(([u, set]) => [u, set.size]).sort((a, b) => b[1] - a[1]);
+        : [...porUsuario.entries()].map(([u, set]) => [u, set.size]).sort((a, b) => b[1] - a[1]))
+        .filter(([u]) => u && u !== "—");
       lastUserKeys = allUsers.map(([n]) => n);
       lastPeriodRows = rows;
       chartUsers = destroyChart(chartUsers);
@@ -1163,7 +1165,7 @@
             <td class="qtd">${qtd}<span class="bar" style="width:${Math.max(4, Math.round((qtd / max) * 60))}px"></span></td>
             <td>${((qtd / total) * 100).toFixed(1).replace(".", ",")}%</td>
           </tr>`).join("")
-        : `<tr><td colspan="3" class="sem-nome">Nenhuma triagem no período.</td></tr>`;
+        : `<tr><td colspan="3" class="sem-nome">${rows.length ? `Buscando no WMS quem fez a triagem de ${rows.length} aparelho(s)…` : "Nenhuma triagem no período."}</td></tr>`;
       tbody.querySelectorAll("tr[data-idx]").forEach((tr) => {
         tr.addEventListener("click", () => {
           const user = lastUserKeys[Number(tr.dataset.idx)];
@@ -1374,7 +1376,7 @@
         : "0";
       document.getElementById("kpiRitmoHint").textContent = `${ritmo.hours}h no expediente`;
       document.getElementById("kpiUsers").textContent =
-        SkylineDash.aggregateCount(periodRows, (r) => r.usuario).length;
+        SkylineDash.aggregateCount(periodRows.filter((r) => r.usuario && r.usuario !== "—"), (r) => r.usuario).length;
 
       renderAlerts(periodRows, hojeRows, byUser, byBrand, byHour);
 
@@ -1454,7 +1456,10 @@
           return true;
         }).sort((x, y) => String(y["Data Triagem"]).localeCompare(String(x["Data Triagem"])));
         let achou = 0;
-        for (const raw of pend.slice(0, 12)) {
+        let viaColetor = false;
+        const lote = window.SKYLINE_COLETOR !== false ? pend.slice(0, 400) : pend.slice(0, 12);
+        for (const raw of lote) {
+          if (!viaColetor && lote.indexOf(raw) >= 12) break; // WMS direto: 12 por vez
           const k = chaveTri(raw);
           const [tipo, valor] = [k.slice(0, k.indexOf(":")), k.slice(k.indexOf(":") + 1)];
           let res;
@@ -1464,17 +1469,18 @@
           if (res.status === 429) { await new Promise((r) => setTimeout(r, 60000)); break; }
           if (res.ok) {
             const j = await res.json();
+            if (j && j.coletor) viaColetor = true; // resposta veio do coletor (sem gastar consulta do WMS)
             const itens = Array.isArray(j?.itens) ? j.itens : [];
             const ap = itens.find((x) => String(x.imei) === valor || String(x.os) === valor) || itens[0];
             const u = usuarioTriagemDoAparelho(ap);
             triCache[k] = { u, t: String(raw["Data Triagem"]), em: Date.now() };
             if (u) { raw["Usuário triagem"] = u; achou++; }
           }
-          await new Promise((r) => setTimeout(r, 2500));
+          await new Promise((r) => setTimeout(r, viaColetor ? 20 : 2500));
         }
         salvarTriCache();
         if (achou) redesenharTriagem();
-        if (pend.length > 12) setTimeout(completarUsuariosTriagem, 5000);
+        if (pend.length > (viaColetor ? 400 : 12)) setTimeout(completarUsuariosTriagem, 5000);
       } finally {
         triBuscando = false;
       }

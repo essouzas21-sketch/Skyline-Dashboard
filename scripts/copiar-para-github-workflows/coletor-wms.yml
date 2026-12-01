@@ -1,0 +1,115 @@
+# Coletor central do WMS — ÚNICO lugar que consulta api-rastreio-imei e api-movimentacao-enderecos.
+#
+# O WMS limita a chave dos dashboards a 2 consultas por minuto (1 por vez). Este robô respeita
+# esse limite, guarda os dados na branch "dados-wms" e publica o site com a pasta /dados/.
+# As telas (skyline-dash.js) leem /dados/ em vez de chamar o WMS.
+#
+# Cada execução faz 12 rodadas seguidas de ~5 min (≈ 1 h) e a próxima já fica na fila
+# (agendada a cada 15 min), então os dados são atualizados de 5 em 5 minutos o dia todo.
+#
+# PRECISA do segredo WMS_API_KEY: Settings → Secrets and variables → Actions → New repository secret.
+name: Coletor WMS
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: coletor-wms
+  cancel-in-progress: false
+
+jobs:
+  coletar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        rodada: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Site atual (main mais recente)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Dados da rodada anterior (branch dados-wms)
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          URL="https://x-access-token:${TOKEN}@github.com/${{ github.repository }}.git"
+          if git ls-remote --exit-code --heads "$URL" dados-wms >/dev/null 2>&1; then
+            git clone -q --depth 1 --branch dados-wms --single-branch "$URL" _dados
+          else
+            mkdir -p _dados && cd _dados && git init -q -b dados-wms && git remote add origin "$URL"
+          fi
+
+      - name: Coletar do WMS (respeitando 2 consultas/min)
+        env:
+          WMS_API_KEY: ${{ secrets.WMS_API_KEY }}
+          TEMPO_MAX_S: "270"
+          MAX_CHAMADAS: "9"
+        run: node scripts/coletor-wms.mjs _dados
+
+      - name: Guardar dados (branch dados-wms, 1 commit só)
+        run: |
+          cd _dados
+          git add -A
+          git -c user.name="coletor-wms" -c user.email="coletor-wms@users.noreply.github.com" commit -q --amend -m "dados do WMS $(date -u +%FT%TZ)" \
+            || git -c user.name="coletor-wms" -c user.email="coletor-wms@users.noreply.github.com" commit -q -m "dados do WMS $(date -u +%FT%TZ)"
+          git push -q -f origin HEAD:dados-wms
+
+      # O site hoje é publicado pela branch gh-pages ("pages build and deployment").
+      # Nas rodadas pares, atualiza só a pasta dados/ de lá (≈ 6 publicações por hora,
+      # abaixo do limite de 10/h do GitHub Pages em modo branch).
+      - name: Publicar dados na branch gh-pages
+        if: ${{ contains(fromJSON('[2, 4, 6, 8, 10, 12]'), matrix.rodada) }}
+        continue-on-error: true
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          URL="https://x-access-token:${TOKEN}@github.com/${{ github.repository }}.git"
+          git clone -q --depth 1 --branch gh-pages --single-branch "$URL" _ghp
+          rm -rf _ghp/dados && mkdir -p _ghp/dados
+          rsync -a --exclude '.git' _dados/ _ghp/dados/
+          cd _ghp
+          git add -A
+          git -c user.name="coletor-wms" -c user.email="coletor-wms@users.noreply.github.com" commit -q --amend -m "deploy: site + dados do WMS $(date -u +%FT%TZ)"
+          git push -q -f origin HEAD:gh-pages
+
+      - name: Montar site com /dados/
+        run: |
+          mkdir -p _site
+          rsync -a \
+            --exclude '_site' --exclude '_dados' --exclude '.git' --exclude '.github' \
+            --exclude 'data' --exclude 'scripts' --exclude 'docs' --exclude '*.sh' \
+            --exclude 'DOCUMENTACAO-ISO-AUDIT.md' --exclude 'DOCUMENTACAO-ISO-AUDIT.pdf' --exclude 'DOCUMENTACAO-ISO-AUDIT.html' \
+            --exclude '.DS_Store' \
+            ./ _site/
+          rsync -a --exclude '.git' _dados/ _site/dados/
+          touch _site/.nojekyll
+
+      - uses: actions/configure-pages@v5
+        continue-on-error: true
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+          name: github-pages-${{ github.run_id }}-${{ matrix.rodada }}
+
+      - name: Publicar
+        id: deployment
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+        timeout-minutes: 4
+        with:
+          artifact_name: github-pages-${{ github.run_id }}-${{ matrix.rodada }}

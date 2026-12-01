@@ -7,10 +7,172 @@
  */
 window.SKYLINE_WMS_DESLIGADO = true;
 window.SKYLINE_WMS_LIBERADOS = ["producao-", "recebimento", "cqe", "consolidado", "triagem", "gestao-produto", "rastreio-imei", "nr-timeline", "imprimir-recebimento", "tecnico-aparelhos", "expedicao", "rastreio-pecas"];
+/**
+ * COLETOR CENTRAL (27/11): o WMS limita a chave a 2 consultas/min (e 1 por vez) nas APIs
+ * api-rastreio-imei e api-movimentacao-enderecos. Só o robô do GitHub (scripts/coletor-wms.mjs)
+ * consulta essas duas APIs e publica tudo em /dados/ no site. Aqui as chamadas das telas para
+ * essas APIs são respondidas com os arquivos de /dados/ (mesmo formato da API) — nenhuma TV
+ * gasta consulta do WMS. relatorio-reparo e consulta-recebimentos continuam direto no WMS.
+ * SKYLINE_COLETOR = false → volta a chamar o WMS direto.
+ */
+window.SKYLINE_COLETOR = true;
+window.SkylineColetor = {
+  BASE: (typeof location !== "undefined" ? location.origin : "") + "/dados/",
+  VELHO_MS: 2 * 3600 * 1000, // dados com mais de 2 h: responde "indisponível" (a tela usa o que tem guardado)
+  _meta: null,
+  _metaEm: 0,
+  _semColetorAte: 0,
+  _metaP: null,
+  _arq: {},
+  _fetch: null,
+  async meta() {
+    if (this._meta && Date.now() - this._metaEm < 45000) return this._meta;
+    if (this._metaP) return this._metaP;
+    this._metaP = (async () => {
+      const r = await this._fetch(`${this.BASE}meta.json?t=${Date.now()}`, { cache: "no-store" });
+      if (!r.ok) throw new Error(`coletor: meta.json HTTP ${r.status}`);
+      const m = await r.json();
+      this._meta = m;
+      this._metaEm = Date.now();
+      return m;
+    })();
+    try { return await this._metaP; } finally { this._metaP = null; }
+  },
+  arq(nome, h) {
+    const k = `${nome}|${h}`;
+    if (this._arq[k]) return this._arq[k];
+    Object.keys(this._arq).forEach((x) => { if (x.startsWith(`${nome}|`)) delete this._arq[x]; });
+    const p = (async () => {
+      const r = await this._fetch(`${this.BASE}${nome}?v=${encodeURIComponent(h || "0")}`);
+      if (!r.ok) throw new Error(`coletor: ${nome} HTTP ${r.status}`);
+      return r.json();
+    })();
+    this._arq[k] = p;
+    p.catch(() => { if (this._arq[k] === p) delete this._arq[k]; });
+    return p;
+  },
+  _parteNome: (i) => `parte-${String(i).padStart(3, "0")}.json`,
+  async _parte(m, i) {
+    const j = await this.arq(this._parteNome(i), (m.parteH || [])[i]);
+    return j.itens || [];
+  },
+  _limpo(x, eventos) {
+    if (!x) return x;
+    const { __movEm, eventos: ev, ...r } = x;
+    return eventos ? { ...r, eventos: ev || [] } : r;
+  },
+  _pagina(lista, q, padrao) {
+    const limite = Math.max(1, Number(q.get("limite")) || padrao);
+    const offset = Math.max(0, Number(q.get("offset")) || 0);
+    const itens = lista.slice(offset, offset + limite);
+    const prox = offset + limite < lista.length ? offset + limite : null;
+    return { itens, total: lista.length, limite, offset, proximo_offset: prox };
+  },
+  _dia(t) {
+    try { return SkylineDash.toLocalDateStr(t); } catch (_) { return String(t || "").slice(0, 10); }
+  },
+  async movimentacoes(q, m) {
+    const de = q.get("de") || m.hoje;
+    const ate = q.get("ate") || m.hoje;
+    const dias = Object.keys(m.mov || {}).filter((d) => d >= de && d <= ate).sort();
+    const listas = await Promise.all(dias.map((d) => this.arq(`mov/${d}.json`, m.mov[d].h).then((j) => j.itens || []).catch(() => [])));
+    const lista = [].concat(...listas);
+    return { sucesso: true, ...this._pagina(lista, q, 5000), coletor: m.geradoEm };
+  },
+  async rastreio(q, m) {
+    const eventos = q.get("eventos") !== "false";
+    const imei = (q.get("imei") || "").trim();
+    const os = (q.get("os") || "").trim().toUpperCase();
+    if (imei || os) {
+      const idx = await this.arq("indice.json", m.indiceH);
+      const n = imei ? idx[`i:${imei}`] : idx[`o:${os}`];
+      if (n == null) return { sucesso: true, itens: [], total: 0, proximo_offset: null, coletor: m.geradoEm };
+      const x = (await this._parte(m, n)).find((y) => (imei ? String(y.imei) === imei : String(y.os).toUpperCase() === os));
+      return { sucesso: true, itens: x ? [this._limpo(x, eventos)] : [], total: x ? 1 : 0, proximo_offset: null, coletor: m.geradoEm };
+    }
+    const status = (q.get("status") || "").trim();
+    const de = q.get("de"), ate = q.get("ate");
+    let lista;
+    if (status === "AGUARDANDO_CQE" && m.cqeH && !eventos && !de && !ate) {
+      lista = (await this.arq("cqe.json", m.cqeH)).itens || [];
+    } else {
+      lista = (await this.arq("leve.json", m.leveH)).itens || [];
+      if (status) lista = lista.filter((x) => String(x.status || "") === status);
+      if (de || ate) lista = lista.filter((x) => { const d = x.recebido_em ? this._dia(x.recebido_em) : ""; return d && (!de || d >= de) && (!ate || d <= ate); });
+    }
+    const pag = this._pagina(lista, q, 100);
+    if (eventos && pag.itens.length) {
+      const idx = await this.arq("indice.json", m.indiceH);
+      const nums = new Set();
+      pag.itens.forEach((x) => { const n = idx[`o:${String(x.os || "").toUpperCase()}`] ?? idx[`i:${x.imei}`]; if (n != null) nums.add(n); });
+      const mapa = new Map();
+      for (const n of nums) (await this._parte(m, n)).forEach((y) => mapa.set(`${y.os}|${y.imei}`, y));
+      pag.itens = pag.itens.map((x) => this._limpo(mapa.get(`${x.os}|${x.imei}`) || x, true));
+    } else {
+      pag.itens = pag.itens.map((x) => this._limpo(x, false));
+    }
+    return { sucesso: true, ...pag, coletor: m.geradoEm };
+  },
+  /** Responde a chamada da tela com os dados do coletor. null = não é rota do coletor. */
+  async responder(url) {
+    const u = new URL(url, location.href);
+    const rota = u.pathname.split("/").pop();
+    if (rota !== "api-rastreio-imei" && rota !== "api-movimentacao-enderecos") return null;
+    const resp = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json" } });
+    if (this._semColetorAte > Date.now()) return null;
+    let m;
+    try {
+      m = await this.meta();
+    } catch (err) {
+      // coletor ainda não publicado (sem /dados/meta.json): segue chamando o WMS direto
+      if (/HTTP 404/.test(String(err?.message))) { this._semColetorAte = Date.now() + 5 * 60000; return null; }
+      return resp({ sucesso: false, codigo: "COLETOR_INDISPONIVEL", mensagem: String(err?.message || err) }, 503);
+    }
+    try {
+      if (!m.geradoEm || Date.now() - new Date(m.geradoEm).getTime() > this.VELHO_MS) {
+        return resp({ sucesso: false, codigo: "COLETOR_DESATUALIZADO", mensagem: `Dados do coletor de ${m.geradoEm || "?"}` }, 503);
+      }
+      if (rota === "api-movimentacao-enderecos") return resp(await this.movimentacoes(u.searchParams, m));
+      const q = u.searchParams;
+      const consultaUnica = q.get("imei") || q.get("os") || (q.get("status") === "AGUARDANDO_CQE" && m.cqeH);
+      if (!m.partes || (!m.completo && !consultaUnica)) return resp({ sucesso: false, codigo: "COLETOR_CARREGANDO", mensagem: "Coletor ainda montando o rastreio completo" }, 503);
+      return resp(await this.rastreio(u.searchParams, m));
+    } catch (err) {
+      return resp({ sucesso: false, codigo: "COLETOR_INDISPONIVEL", mensagem: String(err?.message || err) }, 503);
+    }
+  }
+};
+/**
+ * LIMITE DO WMS (01/12): 2 consultas/min por chave, divididas entre TODAS as telas abertas.
+ * Cada navegador só tenta: movimentações/lista do CQE 1x por minuto e consultas de 1 aparelho
+ * 1x a cada 3 min (vale para todas as abas do navegador). Fora disso responde "limite" na hora,
+ * sem chamar o WMS — a tela continua com o último dado bom e tenta de novo na próxima volta.
+ * Assim as TVs não brigam pelas consultas e cada uma consegue atualizar a cada poucos minutos.
+ */
+window.SkylineLimite = {
+  INTERVALO_PRIORIDADE_MS: 60000,
+  INTERVALO_APARELHO_MS: 180000,
+  _ler(k) { try { return Number(localStorage.getItem(k)) || 0; } catch (_) { return this[`_m${k}`] || 0; } },
+  _gravar(k, v) { try { localStorage.setItem(k, String(v)); } catch (_) { this[`_m${k}`] = v; } },
+  async chamar(url, chamarWms) {
+    const q = new URL(url, location.href).searchParams;
+    const unico = q.get("imei") || q.get("os");
+    const k = unico ? "skyline_wms_prox_aparelho" : "skyline_wms_prox";
+    const agora = Date.now();
+    if (agora < this._ler(k)) {
+      return new Response(JSON.stringify({ sucesso: false, codigo: "LIMITE_LOCAL", mensagem: "Aguardando a vez de consultar o WMS (limite de 2/min)" }), { status: 429, headers: { "content-type": "application/json" } });
+    }
+    this._gravar(k, agora + (unico ? this.INTERVALO_APARELHO_MS : this.INTERVALO_PRIORIDADE_MS) + Math.random() * 15000);
+    const r = await chamarWms();
+    if (r.status === 429) this._gravar(k, Date.now() + 60000 + Math.random() * 60000);
+    return r;
+  }
+};
 (function bloquearWms() {
   if (window.__skylineWmsGuard) return;
   window.__skylineWmsGuard = true;
   const original = window.fetch.bind(window);
+  window.SkylineColetor._fetch = original;
   window.fetch = function (input, init) {
     const u = String(typeof input === "string" ? input : (input && input.url) || "");
     const pagina = (location.pathname.split("/").pop() || "index.html").toLowerCase();
@@ -21,7 +183,7 @@ window.SKYLINE_WMS_LIBERADOS = ["producao-", "recebimento", "cqe", "consolidado"
     if (!u.includes("skywms-api")) return original(input, init);
     // Toda consulta ao WMS vai com a chave da API (x-api-key). Se a tela já mandou uma
     // (ex.: consulta-recebimentos com a chave do recebimento), mantém a dela.
-    return (async () => {
+    const chamarWms = () => (async () => {
       const headers = new Headers((init && init.headers) || (input && typeof input !== "string" && input.headers) || undefined);
       if (!headers.has("x-api-key")) {
         let key = window.SKYLINE_MOVIMENTACAO_API_KEY;
@@ -33,6 +195,14 @@ window.SKYLINE_WMS_LIBERADOS = ["producao-", "recebimento", "cqe", "consolidado"
       }
       return original(input, { ...(init || {}), headers });
     })();
+    // Rastreio e movimentações: responde com os dados do coletor central (não gasta consulta do WMS)
+    const metodo = String((init && init.method) || (input && typeof input !== "string" && input.method) || "GET").toUpperCase();
+    if (metodo === "GET" && /\/functions\/v1\/(api-rastreio-imei|api-movimentacao-enderecos)(\?|$)/.test(u)) {
+      const direto = () => window.SkylineLimite.chamar(u, chamarWms);
+      if (window.SKYLINE_COLETOR === false) return direto();
+      return window.SkylineColetor.responder(u).then((r) => r || direto());
+    }
+    return chamarWms();
   };
 })();
 

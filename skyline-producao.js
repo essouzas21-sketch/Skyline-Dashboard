@@ -323,7 +323,7 @@ const ProducaoDash = {
    * que está pronto na bancada mas não apareceu nas movimentações de endereço.
    */
   CQE_CACHE_KEY: "skyline_prod_aguardando_cqe_v1",
-  CQE_CACHE_MS: 110000,
+  CQE_CACHE_MS: 300000, // 01/12: WMS limitado a 2 consultas/min — lista do CQE a cada ~5 min
   _cqe: null,
   _cqeBuscando: false,
   aguardandoCqeAgora(onReady) {
@@ -362,7 +362,7 @@ const ProducaoDash = {
       })();
     }
     // até 30 min de idade ainda serve (a API pode estar com limite); mais velho que isso não usa
-    return this._cqe && Date.now() - this._cqe.at < 30 * 60000 ? this._cqe : null;
+    return this._cqe && Date.now() - this._cqe.at < 4 * 3600000 ? this._cqe : null; // limite do WMS: vale o último dado bom (até 4 h)
   },
 
   _confirmarProntosWms(onReady, prontos, outrasListas, porSerial, hojeISO) {
@@ -886,7 +886,7 @@ const ProducaoDash = {
   MOV_LIMITE: 5000,
   MOV_MAX_PAGINAS: 120,
   MOV_MAX_DIAS: 93,
-  MOV_CACHE_MS: 110000, // atualização das telas de 2 em 2 min
+  MOV_CACHE_MS: 240000, // 01/12: WMS limitado a 2 consultas/min — movimentações a cada ~4 min (reparo continua de 2 em 2)
   _movCache: {},
 
   prodDoEndereco(endereco) {
@@ -964,6 +964,9 @@ const ProducaoDash = {
     let de = start;
     const maxIni = SkylineDash._isoAddDays ? SkylineDash._isoAddDays(end, -(this.MOV_MAX_DIAS - 1)) : start;
     if (de < maxIni) de = maxIni;
+    // 01/12 (limite do WMS): não busca antes do Acumulado (menos páginas na 1ª carga da TV)
+    const piso = this.ACUMULADO_DESDE && SkylineDash._isoAddDays ? SkylineDash._isoAddDays(this.ACUMULADO_DESDE, -2) : null;
+    if (piso && de < piso) de = piso;
     // Carga incremental (alivia a API do WMS): a 1ª busca traz a janela toda; as próximas
     // (por até 3 h) trazem só ontem+hoje e juntam pelo id da movimentação.
     // Ao abrir a TV, recupera do aparelho a última carga (assim só busca ontem+hoje: 1 chamada)
@@ -971,21 +974,23 @@ const ProducaoDash = {
       try {
         const salvo = await SkylineDash._idbGetFetch("mov_raw|v1");
         const d = salvo && salvo.data;
-        if (d && Array.isArray(d.itens) && Date.now() - (d.full || 0) < 6 * 3600 * 1000) {
+        if (d && Array.isArray(d.itens) && Date.now() - (d.full || 0) < 5 * 86400 * 1000) {
           const porId = new Map();
           d.itens.forEach((m) => porId.set(m && m.id != null ? `id:${m.id}` : JSON.stringify(m), m));
-          this._movRaw = { de: d.de, full: d.full, porId };
+          this._movRaw = { de: d.de, full: d.full, porId, ateDia: d.ateDia || null };
         }
       } catch (_) { /* sem cache */ }
     }
     const base = this._movRaw;
-    const incremental = !!(base && base.de <= de && Date.now() - base.full < 6 * 3600 * 1000);
+    const incremental = !!(base && base.de <= de && Date.now() - base.full < 5 * 86400 * 1000);
     // Sem nada guardado: espera alguns segundos aleatórios (as TVs não batem todas juntas na API)
     if (!incremental && !this._movJitterFeito) {
       this._movJitterFeito = true;
       await new Promise((r) => setTimeout(r, Math.random() * 8000));
     }
-    const deBusca = incremental ? SkylineDash._isoAddDays(end, -1) : de;
+    // incremental: desde o último dia já buscado (TV que ficou desligada não perde dias), no mínimo ontem
+    const ontemIso = SkylineDash._isoAddDays(end, -1);
+    const deBusca = incremental ? ((base.ateDia && base.ateDia < ontemIso) ? base.ateDia : ontemIso) : de;
     const linhas = [];
     try {
       for (let pag = 0; pag < this.MOV_MAX_PAGINAS; pag++) {
@@ -993,18 +998,30 @@ const ProducaoDash = {
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), 120000);
         let res;
-        for (let tent = 1; tent <= 4; tent++) {
-          res = await fetch(`${this.API_MOV_ENDERECOS}?${qs}`, {
-            method: "GET",
-            cache: "no-store",
-            headers: { "x-api-key": key },
-            signal: ctrl.signal
-          });
-          // Limite da API (10/min) ou instabilidade: espera e tenta de novo em vez de desistir
-          if ((res.status !== 429 && res.status < 500) || tent === 4) break;
+        clearTimeout(timer);
+        for (let tent = 1; tent <= 25; tent++) {
+          const ctrlP = new AbortController();
+          const timerP = setTimeout(() => ctrlP.abort(), 120000);
+          try {
+            res = await fetch(`${this.API_MOV_ENDERECOS}?${qs}`, {
+              method: "GET",
+              cache: "no-store",
+              headers: { "x-api-key": key },
+              signal: ctrlP.signal
+            });
+          } finally {
+            clearTimeout(timerP);
+          }
+          // Limite do WMS (429): na 1ª página não insiste (usa o que já tem e tenta na próxima volta);
+          // no meio da paginação espera a vez (1/min) para não perder as páginas já baixadas.
+          if (res.status === 429) {
+            if (pag === 0 || tent === 25) break;
+            await new Promise((r) => setTimeout(r, 62000 + Math.random() * 8000));
+            continue;
+          }
+          if (res.status < 500 || tent >= 4) break;
           await new Promise((r) => setTimeout(r, 12000 + Math.random() * 10000));
         }
-        clearTimeout(timer);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const json = await res.json();
         const page = Array.isArray(json) ? json : SkylineDash.normalizeRows(json);
@@ -1014,14 +1031,15 @@ const ProducaoDash = {
       const idDe = (m) => (m && m.id != null ? `id:${m.id}` : JSON.stringify(m));
       if (incremental) {
         linhas.forEach((m) => base.porId.set(idDe(m), m));
+        base.ateDia = end;
       } else {
         const porId = new Map();
         linhas.forEach((m) => porId.set(idDe(m), m));
-        this._movRaw = { de, full: Date.now(), porId };
+        this._movRaw = { de, full: Date.now(), porId, ateDia: end };
       }
       const itens = [...this._movRaw.porId.values()];
       if (SkylineDash._idbSetFetch) {
-        SkylineDash._idbSetFetch("mov_raw|v1", { de: this._movRaw.de, full: this._movRaw.full, itens }, Date.now()).catch(() => {});
+        SkylineDash._idbSetFetch("mov_raw|v1", { de: this._movRaw.de, full: this._movRaw.full, ateDia: this._movRaw.ateDia, itens }, Date.now()).catch(() => {});
       }
       return this.loadMovimentosEndereco(itens, todos);
     } catch (err) {
