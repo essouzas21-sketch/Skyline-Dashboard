@@ -9,9 +9,9 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
   <script src="skyline-version.js?v=3"></script>
-  <script src="skyline-dash.js?v=109"></script>
+  <script src="skyline-dash.js?v=110"></script>
   <script src="skyline-chaves.js?v=3"></script>
-  <script src="skyline-rastreio.js?v=10"></script>
+  <script src="skyline-rastreio.js?v=13"></script>
   <style>
     :root {
       --gp-page: #694992;
@@ -1756,30 +1756,33 @@
     let fonteRastreio = false; // true = allRows veio do rastreio (cada peça pedida = 1 linha)
     let compraRows = null; // eventos de compra (RECEBER/ACEITAR/CANCELAR) — null = ainda não carregou
     const gpAtualizados = new Map(); // aparelho → data do pedido já atualizada no cache
+    let rodizioInfo = null;
     async function carregarPedidosRastreio() {
       if (typeof SkylineRastreio === "undefined") throw new Error("skyline-rastreio.js não carregado");
-      SkylineRastreio.CACHE_MS = 10 * 60 * 1000; // 27/11: pedidos novos aparecem mais rápido (recarga completa a cada 10 min nesta tela)
-      let itens = await SkylineRastreio.todos({ eventos: true }); // carga completa: no máximo 1x a cada 30 min
-      // Entre as cargas completas: atualiza só os aparelhos com pedido de peça novo (pelo relatório de reparo)
+      // 01/12: WMS limitado a 2 consultas/min — rodízio (1 página por atualização, os aparelhos
+      // mais novos primeiro) em vez de baixar o rastreio inteiro. Os pedidos da Helen do dia ficam
+      // nas últimas páginas e voltam a cada ~5 atualizações.
+      let r;
       try {
-        const desde = (await SkylineRastreio.cacheEm()) || Date.now();
-        const rep = SkylineDash.normalizeRows(await SkylineDash.fetchWebhook(API_URL, undefined, { force: true }));
-        const ids = [];
-        rep.forEach((raw) => {
+        // 1º: aparelhos com pedido de peça HOJE (relatório de reparo) que o cache ainda não tem atualizados
+        //     → busca dirigida só nas páginas dessas OS (1 ou 2 consultas)
+        const k = `ev|${JSON.stringify({})}`;
+        const reg = SkylineRastreio._mem[k] || (await SkylineRastreio._idbGet(k)) || { itens: [] };
+        const porOs = new Map((reg.itens || []).map((x) => [String(x.os || "").toUpperCase(), x]));
+        const hoje = SkylineDash.todayISO();
+        let rep = [];
+        try { rep = SkylineDash.normalizeRows(await SkylineDash.fetchWebhook(API_URL)); } catch (_) { rep = []; }
+        const precisa = rep.filter((raw) => {
           const dp = raw?.DATA_PEDIDO_SANKHYA;
-          if (!dp || new Date(dp).getTime() < desde - 10 * 60000) return;
-          const s = String(raw.serial ?? "").trim();
-          const id = /^\d{14,16}$/.test(s) ? `imei:${s}` : (raw.hu ? `os:${String(raw.hu).trim()}` : null);
-          if (!id || gpAtualizados.get(id) === String(dp)) return;
-          gpAtualizados.set(id, String(dp));
-          ids.push(id);
-        });
-        let mudou = ids.length ? await SkylineRastreio.atualizarAparelhos(ids, { max: 12 }) : 0;
-        mudou += await SkylineRastreio.atualizarRecentes({ max: 12 }); // aparelhos que se movimentaram
-        if (mudou) itens = await SkylineRastreio.todos({ eventos: true });
-      } catch (errInc) {
-        console.warn("[Gestão] atualização dos pedidos novos falhou:", errInc?.message || errInc);
-      }
+          if (!dp || SkylineDash.toLocalDateStr(dp) !== hoje || !raw.hu) return false;
+          const x = porOs.get(String(raw.hu).toUpperCase());
+          return !x || !x.__em || x.__em < new Date(dp).getTime();
+        }).map((raw) => raw.hu);
+        r = precisa.length ? await SkylineRastreio.buscarPorOs(precisa, { max: 2 }) : await SkylineRastreio.rodizio({ ultimas: 5 });
+      } catch (e) { r = null; }
+      const itens = r?.itens || [];
+      if (!itens.length) throw new Error("rastreio ainda sem dados (limite do WMS)");
+      rodizioInfo = r;
       compraRows = eventosDeCompra(itens);
       carregarPrecoRef(); // em segundo plano (só refina a divisão do gasto entre as peças)
       return SkylineRastreio.pedidosDePeca(itens).map((p) => ({
@@ -1904,7 +1907,7 @@
 
     restoreSession();
     // atualização automática a cada 2 min, sempre com dados novos da API
-    SkylineDash.bindDateFilters({ onChange: renderDashboard, onReload: loadData, autoRefreshMs: 120000 });
+    SkylineDash.bindDateFilters({ onChange: renderDashboard, onReload: loadData, autoRefreshMs: 65000 }); // 01/12: 1 página do rastreio por minuto (limite do WMS)
     // TV: ?periodo=semana ou ?periodo=mes abre já no período (e acompanha a virada do dia)
     (function () {
       const p = new URLSearchParams(location.search).get("periodo");

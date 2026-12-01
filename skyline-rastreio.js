@@ -131,6 +131,142 @@ const SkylineRastreio = {
     }
   },
 
+  /**
+   * RODÍZIO (01/12 — WMS limitado a 2 consultas/min por chave): em vez de baixar o rastreio inteiro
+   * (~21 páginas), cada chamada busca 1 página e junta no cache (o mesmo do todos()).
+   * As últimas páginas (aparelhos mais novos: triagem/peças do dia) voltam a cada "ultimas" chamadas;
+   * a cada 5 chamadas busca uma página antiga, para o cache todo ir se renovando.
+   * Com o coletor central no ar (respostas com "coletor"), busca tudo de uma vez.
+   * → { itens, pagina, total, novo } (itens = tudo que está no cache)
+   */
+  async rodizio({ ultimas = 5 } = {}) {
+    const k = `ev|${JSON.stringify({})}`;
+    let reg = this._mem[k] || (await this._idbGet(k));
+    if (!reg || !Array.isArray(reg.itens)) reg = { at: 0, itens: [] };
+    const key = await this.chave();
+    if (!key) throw new Error("chave da api-rastreio-imei ausente (skyline-chaves.js)");
+    const buscar = async (params) => {
+      try {
+        const res = await fetch(`${this.API}?${new URLSearchParams(params)}`, { cache: "no-store", headers: { "x-api-key": key } });
+        if (!res.ok) return null;
+        return await res.json();
+      } catch (_) { return null; }
+    };
+    let total = Number(reg.total) || 0;
+    if (!total) { try { total = Number(localStorage.getItem("skyline_rastreio_total")) || 0; } catch (_) { /* sem storage */ } }
+    const giro = (Number(reg.giro) || 0) + 1;
+    let off;
+    if (!total) off = 10000; // ainda não sabe o total: tenta direto o fim da lista (aparelhos mais novos)
+    else if (giro % 5 === 0 && total > ultimas * this.PAGE) {
+      off = Number(reg.cursorAntigo) || 0;
+      const prox = off + this.PAGE;
+      reg.cursorAntigo = prox >= total - ultimas * this.PAGE ? 0 : prox;
+    } else {
+      off = Math.max(0, total - this.PAGE * (((giro - 1) % ultimas) + 1)); // começa pela última página (a mais nova)
+    }
+    const idx = new Map(reg.itens.map((x, i) => [String(x.imei || x.os), i]));
+    const juntar = (lista) => (lista || []).forEach((x) => {
+      x.__em = Date.now();
+      const c = String(x.imei || x.os);
+      if (idx.has(c)) reg.itens[idx.get(c)] = x;
+      else { idx.set(c, reg.itens.length); reg.itens.push(x); }
+    });
+    let j = await buscar({ limite: String(this.PAGE), offset: String(off) });
+    let novo = false;
+    if (j) {
+      novo = true;
+      total = Number(j.total) || total;
+      juntar(j.itens);
+      // primeira vez sem saber o total: a página buscada pode não ser a do fim — na próxima volta acerta
+      if (j.coletor) {
+        // coletor central: as consultas são locais, então busca tudo
+        for (let o = 0; o < total; o += this.PAGE) {
+          if (o === off) continue;
+          const p = await buscar({ limite: String(this.PAGE), offset: String(o) });
+          if (p) juntar(p.itens); else break;
+        }
+        reg.at = Date.now();
+      }
+    }
+    reg.total = total;
+    reg.giro = giro;
+    try { if (total) localStorage.setItem("skyline_rastreio_total", String(total)); } catch (_) { /* sem storage */ }
+    reg.rodizioEm = novo ? Date.now() : reg.rodizioEm || 0;
+    this._mem[k] = reg;
+    if (novo) this._idbSet(k, reg);
+    return { itens: reg.itens, pagina: off, total, novo };
+  },
+
+  /**
+   * BUSCA DIRIGIDA (01/12): a lista do WMS vem em ordem de OS. Para os aparelhos que a tela precisa
+   * (ex.: os 14 triados de hoje), calcula em qual página de 500 cada OS está e busca só essas páginas
+   * (normalmente 1 ou 2 consultas, em vez de 21). Guarda "âncoras" (OS → posição) para acertar de primeira.
+   * osLista = ["OS012384", …]. max = consultas nesta chamada. → { itens (cache todo), faltam: [OS…] }
+   */
+  async buscarPorOs(osLista, { max = 2 } = {}) {
+    const k = `ev|${JSON.stringify({})}`;
+    let reg = this._mem[k] || (await this._idbGet(k));
+    if (!reg || !Array.isArray(reg.itens)) reg = { at: 0, itens: [] };
+    const num = (os) => Number(String(os || "").replace(/\D/g, "")) || null;
+    const pend = new Set([...new Set((osLista || []).map((o) => String(o || "").trim().toUpperCase()))].filter((o) => num(o)));
+    if (!pend.size) return { itens: reg.itens, faltam: [] };
+    const key = await this.chave();
+    if (!key) throw new Error("chave da api-rastreio-imei ausente (skyline-chaves.js)");
+    let anc = [];
+    try { anc = JSON.parse(localStorage.getItem("skyline_rastreio_ancoras") || "[]") || []; } catch (_) { anc = []; }
+    if (!anc.length) anc = [{ n: 13828, off: 10000 }]; // referência de 01/12/2026 (OS013828 na posição 10000)
+    const estimar = (n) => {
+      const a = anc.reduce((b, x) => (Math.abs(x.n - n) < Math.abs(b.n - n) ? x : b), anc[0]);
+      return Math.max(0, Math.floor((a.off + (n - a.n)) / this.PAGE) * this.PAGE);
+    };
+    const idx = new Map(reg.itens.map((x, i) => [String(x.imei || x.os), i]));
+    const tentadas = new Set();
+    let proxOff = null, chamadas = 0, mudou = false;
+    while (pend.size && chamadas < max) {
+      const alvo = [...pend].sort()[0];
+      let off = proxOff != null ? proxOff : estimar(num(alvo));
+      proxOff = null;
+      if (tentadas.has(off)) break;
+      tentadas.add(off);
+      chamadas++;
+      let j = null;
+      try {
+        const res = await fetch(`${this.API}?${new URLSearchParams({ limite: String(this.PAGE), offset: String(off) })}`, { cache: "no-store", headers: { "x-api-key": key } });
+        if (res.ok) j = await res.json();
+      } catch (_) { j = null; }
+      if (!j) break; // limite do WMS: tenta na próxima volta
+      const itens = Array.isArray(j.itens) ? j.itens : [];
+      if (j.total) reg.total = Number(j.total);
+      const agora = Date.now();
+      itens.forEach((x) => {
+        x.__em = agora;
+        const c = String(x.imei || x.os);
+        if (idx.has(c)) reg.itens[idx.get(c)] = x;
+        else { idx.set(c, reg.itens.length); reg.itens.push(x); }
+        pend.delete(String(x.os || "").toUpperCase());
+      });
+      mudou = mudou || itens.length > 0;
+      const comOs = itens.filter((x) => num(x.os));
+      if (comOs.length) {
+        const ini = num(comOs[0].os), fim = num(comOs[comOs.length - 1].os);
+        anc = anc.filter((x) => Math.abs(x.n - ini) > 50 && Math.abs(x.n - fim) > 50);
+        anc.push({ n: ini, off }, { n: fim, off: off + itens.length - 1 });
+        anc = anc.slice(-40);
+        const n = num(alvo);
+        if (pend.has(alvo)) {
+          if (n < ini && off > 0) proxOff = Math.max(0, off - this.PAGE);
+          else if (n > fim && itens.length === this.PAGE) proxOff = off + this.PAGE;
+          else pend.delete(alvo); // está nesta faixa mas não veio (OS sem cadastro no rastreio)
+        }
+      } else if (!itens.length && off > 0) {
+        proxOff = Math.max(0, (Number(j.total) || off) - this.PAGE);
+      }
+    }
+    try { localStorage.setItem("skyline_rastreio_ancoras", JSON.stringify(anc)); } catch (_) { /* sem storage */ }
+    if (mudou) { this._mem[k] = reg; this._idbSet(k, reg); }
+    return { itens: reg.itens, faltam: [...pend] };
+  },
+
   /** Momento da última carga completa em cache (ms) — null se não tem. */
   async cacheEm({ eventos = true, extra = {} } = {}) {
     const k = `${eventos ? "ev" : "sem"}|${JSON.stringify(extra)}`;

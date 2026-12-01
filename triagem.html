@@ -9,7 +9,8 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
   <script src="skyline-version.js?v=3"></script>
-  <script src="skyline-dash.js?v=109"></script>
+  <script src="skyline-dash.js?v=110"></script>
+  <script src="skyline-rastreio.js?v=13"></script>
   <style>
     :root {
       --tr-page: #694992;
@@ -1433,58 +1434,49 @@
       return (fim || ini)?.usuario || null; // quem FINALIZOU a triagem
     }
     let triBuscando = false;
+    /**
+     * 01/12: o WMS limita a 2 consultas/min — em vez de buscar aparelho por aparelho, usa o rodízio do
+     * rastreio (1 página por vez, os aparelhos mais novos primeiro: são os triados no dia). Em poucos
+     * minutos todos os triados do dia ganham o nome de quem fez a triagem (evento TRIAGEM do WMS).
+     */
     async function completarUsuariosTriagem() {
       if (triBuscando || SkylineDash.useHomologData()) return;
+      if (typeof SkylineRastreio === "undefined") return;
       triBuscando = true;
       try {
-        try { await SkylineDash.getRecebimentoApiKey(); } catch (_) { /* chaves */ }
-        const key = window.SKYLINE_MOVIMENTACAO_API_KEY;
-        if (!key) return;
-        const range = SkylineDash.getDateRange ? SkylineDash.getDateRange() : {};
-        const hoje = SkylineDash.todayISO();
-        const ini = range.start || hoje, fim = range.end || hoje;
-        const agora = Date.now();
-        const pend = (lastRawPayload || []).filter((raw) => {
-          const dt = raw?.["Data Triagem"];
-          if (!dt || raw["Usuário triagem"] || !triagemFinalizada(raw)) return false;
-          const dia = SkylineDash.toLocalDateStr(dt);
-          if (dia < ini || dia > fim) return false;
-          const k = chaveTri(raw);
-          if (!k) return false;
-          const c = triCache[k];
-          if (c && c.t === String(dt) && (c.u || agora - (c.em || 0) < 30 * 60000)) return false;
-          return true;
-        }).sort((x, y) => String(y["Data Triagem"]).localeCompare(String(x["Data Triagem"])));
+        const faltam = () => (lastRawPayload || []).filter((raw) => raw?.["Data Triagem"] && !raw["Usuário triagem"] && triagemFinalizada(raw));
+        if (!faltam().length) return;
+        let r = null;
+        // busca dirigida: só as páginas onde estão as OS que faltam (1 ou 2 consultas)
+        try { r = await SkylineRastreio.buscarPorOs(faltam().map((raw) => raw.hu), { max: 2 }); } catch (_) { r = null; }
+        const itens = r?.itens || [];
+        if (!itens.length) return;
+        const porImei = new Map(), porOs = new Map();
+        itens.forEach((x) => {
+          if (x.imei) porImei.set(String(x.imei), x);
+          if (x.os) porOs.set(String(x.os).toUpperCase(), x);
+        });
         let achou = 0;
-        let viaColetor = false;
-        const lote = window.SKYLINE_COLETOR !== false ? pend.slice(0, 400) : pend.slice(0, 12);
-        for (const raw of lote) {
-          if (!viaColetor && lote.indexOf(raw) >= 12) break; // WMS direto: 12 por vez
+        faltam().forEach((raw) => {
+          const s = String(raw.serial ?? "").trim();
+          const os = String(raw.hu ?? "").trim().toUpperCase();
+          const ap = (s && porImei.get(s)) || (os && porOs.get(os));
+          const u = ap ? usuarioTriagemDoAparelho(ap) : null;
           const k = chaveTri(raw);
-          const [tipo, valor] = [k.slice(0, k.indexOf(":")), k.slice(k.indexOf(":") + 1)];
-          let res;
-          try {
-            res = await fetch(`${API_RASTREIO_WMS}?${new URLSearchParams({ [tipo]: valor, limite: "5" })}`, { cache: "no-store", headers: { "x-api-key": key } });
-          } catch (_) { break; }
-          if (res.status === 429) { await new Promise((r) => setTimeout(r, 60000)); break; }
-          if (res.ok) {
-            const j = await res.json();
-            if (j && j.coletor) viaColetor = true; // resposta veio do coletor (sem gastar consulta do WMS)
-            const itens = Array.isArray(j?.itens) ? j.itens : [];
-            const ap = itens.find((x) => String(x.imei) === valor || String(x.os) === valor) || itens[0];
-            const u = usuarioTriagemDoAparelho(ap);
-            triCache[k] = { u, t: String(raw["Data Triagem"]), em: Date.now() };
-            if (u) { raw["Usuário triagem"] = u; achou++; }
+          if (u) {
+            raw["Usuário triagem"] = u;
+            if (k) triCache[k] = { u, t: String(raw["Data Triagem"]), em: Date.now() };
+            achou++;
           }
-          await new Promise((r) => setTimeout(r, viaColetor ? 20 : 2500));
-        }
+        });
         salvarTriCache();
         if (achou) redesenharTriagem();
-        if (pend.length > (viaColetor ? 400 : 12)) setTimeout(completarUsuariosTriagem, 5000);
       } finally {
         triBuscando = false;
       }
     }
+    // enquanto faltar nome, tenta 1 página do rastreio por minuto (o limite do WMS não deixa mais que isso)
+    setInterval(() => { completarUsuariosTriagem(); }, 65000);
     function redesenharTriagem() {
       allRows = (lastRawPayload || [])
         .filter((raw) => triagemFinalizada(raw) && SkylineDash.passesTriagemRaw(raw, ETAPAS, { requireSankhyaSucesso: REQUIRE_SANKHYA_SUCESSO }))

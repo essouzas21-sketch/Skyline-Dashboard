@@ -164,7 +164,13 @@ window.SkylineLimite = {
     }
     this._gravar(k, agora + (unico ? this.INTERVALO_APARELHO_MS : this.INTERVALO_PRIORIDADE_MS) + Math.random() * 15000);
     const r = await chamarWms();
-    if (r.status === 429) this._gravar(k, Date.now() + 60000 + Math.random() * 60000);
+    if (r.status === 429) {
+      // WMS recusou (limite): as TVs das PROD esperam mais (2,5 a 5 min) para sobrar vez para
+      // Triagem / Gestão de Peças, que precisam do rastreio para mostrar nomes e pedidos.
+      const pag = (location.pathname.split("/").pop() || "").toLowerCase();
+      const espera = pag.startsWith("producao-") ? 150000 + Math.random() * 150000 : 45000 + Math.random() * 30000;
+      this._gravar(k, Date.now() + espera);
+    }
     return r;
   }
 };
