@@ -349,18 +349,29 @@
       if (!v) { out.innerHTML = ""; return; }
       if (/^\d{1,6}$/.test(v)) v = "OS" + v.padStart(6, "0");
       const tipo = /^\d{14,16}$/.test(v) ? "imei" : "os";
-      out.innerHTML = `<div class="vazio">Consultando ${esc(v)} no WMS…</div>`;
+      const guardado = mapaCompleto.get(v);
+      out.innerHTML = guardado
+        ? cartaoAparelho(guardado, "Dados guardados · confirmando no WMS…")
+        : `<div class="vazio">Consultando ${esc(v)} no WMS…</div>`;
+      let x = null;
       try {
-        const x = await SkylineRastreio.buscarAparelho(`${tipo}:${v}`);
-        if (x && (String(x.imei) === v || String(x.os).toUpperCase() === v)) {
-          out.innerHTML = cartaoAparelho(x, `Consultado no WMS agora (${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}).`);
-          return;
+        if (tipo === "os") {
+          // busca o bloco onde a OS está (1 consulta) — já atualiza os vizinhos também
+          const r = await SkylineRastreio.buscarPorOs([v], { max: 2 });
+          x = (r.itens || []).find((y) => String(y.os || "").toUpperCase() === v) || null;
+          if (x && !(x.__em > Date.now() - 120000)) x = null; // não veio agora: não é "ao vivo"
+          if (r.itens?.length) { pecas = montarPecas(r.itens); preencherSelects(); render(); }
+        } else {
+          x = await SkylineRastreio.buscarAparelho(`imei:${v}`);
+          if (x && String(x.imei) !== v) x = null;
         }
-      } catch (e) { /* limite da API: usa a última carga */ }
-      const y = mapaCompleto.get(v);
+      } catch (e) { x = null; }
+      const hora = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+      if (x) { out.innerHTML = cartaoAparelho(x, `Consultado no WMS agora (${hora}).`); return; }
+      const y = mapaCompleto.get(v) || guardado;
       out.innerHTML = y
-        ? cartaoAparelho(y, "Dados da última carga do WMS (a consulta ao vivo não respondeu).")
-        : `<div class="vazio">${esc(v)} não encontrado no WMS.</div>`;
+        ? cartaoAparelho(y, "Dados guardados (o WMS está ocupado agora; clique em Consultar de novo em 1 minuto para confirmar).")
+        : `<div class="vazio">${esc(v)} ainda não está nos dados guardados e o WMS está ocupado agora. Tente de novo em 1 minuto.</div>`;
     }
     document.getElementById("recBtn").addEventListener("click", consultarRecebimento);
     document.getElementById("recBusca").addEventListener("keydown", (e) => { if (e.key === "Enter") consultarRecebimento(); });
@@ -423,19 +434,34 @@
       if (SD.useHomologData && SD.useHomologData()) { setTxt("status", "Homologação: esta tela só busca dados no site publicado."); return; }
       carregando = true;
       try {
-        SkylineRastreio.CACHE_MS = 10 * 60 * 1000;
-        let itens = await SkylineRastreio.todos({ eventos: true });
-        try {
-          const n = await SkylineRastreio.atualizarRecentes({ max: 12 }); // aparelhos que se movimentaram
-          if (n) itens = await SkylineRastreio.todos({ eventos: true });
-        } catch (_) { /* segue com a carga */ }
-        pecas = montarPecas(itens);
-        preencherSelects();
-        render();
-        const em = await SkylineRastreio.cacheEm();
-        setTxt("status", `${pecas.length} peças em ${itens.length} aparelhos · WMS de ${em ? new Date(em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "agora"} · atualiza sozinho`);
+        // 02/12: o WMS limita a 2 consultas/min — nada de baixar o rastreio inteiro de uma vez.
+        // 1) mostra na hora o que já está guardado no navegador; 2) a cada minuto atualiza 1 bloco
+        //    de 500 aparelhos (do mais novo ao mais antigo, rodando por todos). Nunca mostra erro de API.
+        const k = `ev|${JSON.stringify({})}`;
+        if (!pecas.length) {
+          const reg0 = SkylineRastreio._mem[k] || (await SkylineRastreio._idbGet(k));
+          if (reg0 && Array.isArray(reg0.itens) && reg0.itens.length) {
+            pecas = montarPecas(reg0.itens);
+            preencherSelects();
+            render();
+          }
+        }
+        const reg = SkylineRastreio._mem[k] || (await SkylineRastreio._idbGet(k)) || {};
+        const blocos = Math.max(1, Math.ceil((Number(reg.total) || 10500) / 500));
+        const r = await SkylineRastreio.rodizio({ ultimas: blocos });
+        const itens = r?.itens || [];
+        if (itens.length) {
+          pecas = montarPecas(itens);
+          preencherSelects();
+          render();
+        }
+        const giro = Number((SkylineRastreio._mem[k] || {}).giro) || 0;
+        const hora = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+        setTxt("status", itens.length
+          ? `${pecas.length} peças em ${itens.length} aparelhos · ${r.novo ? `bloco ${Math.floor(r.pagina / 500) + 1}/${blocos} atualizado às ${hora}` : "WMS ocupado agora, mantendo os dados guardados"} · 1 bloco por minuto`
+          : "Carregando do WMS (1 bloco de 500 aparelhos por minuto, por causa do limite do WMS)…");
       } catch (err) {
-        setTxt("status", `Não foi possível ler o WMS agora (${err.message}). Tentando de novo em 5 min.`);
+        setTxt("status", "WMS ocupado agora — mantendo os dados guardados e tentando de novo em 1 minuto.");
       } finally {
         carregando = false;
       }
@@ -445,7 +471,7 @@
     const q0 = new URLSearchParams(location.search).get("os");
     if (q0) { document.getElementById("recBusca").value = q0; }
     loadData().then(() => { if (q0) consultarRecebimento(); });
-    SD.startAutoRefresh(loadData, 300000);
+    SD.startAutoRefresh(loadData, 65000); // 1 bloco do WMS por minuto (limite de 2 consultas/min)
   </script>
 </body>
 </html>
