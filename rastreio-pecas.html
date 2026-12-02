@@ -97,8 +97,8 @@
     <div class="kpi" data-k="aguardRec" style="--c:#2563eb"><div class="l">Aguardando recebimento</div><div class="v" id="kAgRec">—</div><div class="h" id="kAgRecH">pedidas e ainda não chegaram</div></div>
     <div class="kpi" data-k="aguardCas" style="--c:#b45309"><div class="l">Recebidas sem casamento</div><div class="v" id="kAgCas">—</div><div class="h" id="kAgCasH">chegaram e não foram vinculadas</div></div>
     <div class="kpi" data-k="aguardApl" style="--c:#7c3aed"><div class="l">Casadas sem aplicar</div><div class="v" id="kAgApl">—</div><div class="h">vinculadas, falta aplicar</div></div>
-    <div class="kpi" data-k="aplicadas" style="--c:#15803d"><div class="l">Aplicadas no período</div><div class="v" id="kApl">—</div><div class="h">casamento concluído</div></div>
-    <div class="kpi" data-k="canceladas" style="--c:#dc2626"><div class="l">Canceladas no período</div><div class="v" id="kCan">—</div><div class="h">pedido recusado/cancelado</div></div>
+    <div class="kpi" data-k="aplicadas" style="--c:#15803d"><div class="l">Aplicadas</div><div class="v" id="kApl">—</div><div class="h">casamento concluído (no período, se filtrar datas)</div></div>
+    <div class="kpi" data-k="canceladas" style="--c:#dc2626"><div class="l">Canceladas</div><div class="v" id="kCan">—</div><div class="h">recusadas/canceladas (no período, se filtrar)</div></div>
     <div class="kpi" data-k="aparelhos" style="--c:#694992"><div class="l">Aparelhos esperando peça</div><div class="v" id="kApar">—</div><div class="h">OS com peça pendente</div></div>
   </section>
 
@@ -146,7 +146,7 @@
 
   <script>
     const SD = SkylineDash;
-    const LIMITE_LINHAS = 600;
+    const LIMITE_LINHAS = 12000; // 02/12: mostra todas
     let pecas = [];        // uma linha por peça (os_peca_id)
     let mapaCompleto = new Map(); // OS/IMEI → aparelho (para o recebimento)
     let kpiSel = "";
