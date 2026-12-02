@@ -969,7 +969,7 @@ const ProducaoGestao = {
       document.getElementById(id).addEventListener("change", renderDashboard);
     });
 
-    SkylineDash.bindDateFilters({ onChange: renderDashboard, onReload: loadData, autoRefreshMs: 120000 }); // de 2 em 2 min
+    SkylineDash.bindDateFilters({ onChange: renderDashboard, onReload: loadData, autoRefreshMs: 60000 }); // 02/12: de 1 em 1 min
 
     if (APPLY_MASK) {
       setInterval(() => {

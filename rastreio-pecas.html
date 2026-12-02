@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Rastreio de Peças — Skyline</title>
   <script src="skyline-version.js?v=3"></script>
-  <script src="skyline-dash.js?v=110"></script>
+  <script src="skyline-dash.js?v=111"></script>
   <script src="skyline-rastreio.js?v=14"></script>
   <style>
     :root {
@@ -473,6 +473,7 @@
 
     // ── carga ──
     let carregando = false;
+    const naoAchadas = new Set(); // OS do relatório que não existem no rastreio do WMS
     async function loadData() {
       if (carregando) return;
       if (SD.useHomologData && SD.useHomologData()) { setTxt("status", "Homologação: esta tela só busca dados no site publicado."); return; }
@@ -490,7 +491,7 @@
         const reg = SkylineRastreio._mem[k] || (await SkylineRastreio._idbGet(k)) || { itens: [] };
         const noCache = new Set((reg.itens || []).map((x) => String(x.os || "").toUpperCase()));
         // 3) OS com pedido que ainda não vieram do WMS: busca primeiro os blocos delas (mais novas primeiro)
-        const faltam = comPedido.filter((raw) => !noCache.has(String(raw.hu).toUpperCase()))
+        const faltam = comPedido.filter((raw) => !noCache.has(String(raw.hu).toUpperCase()) && !naoAchadas.has(String(raw.hu).toUpperCase()))
           .sort((x, y) => String(y.DATA_PEDIDO_SANKHYA).localeCompare(String(x.DATA_PEDIDO_SANKHYA)));
         let r = null;
         try {
@@ -498,6 +499,15 @@
             ? await SkylineRastreio.buscarPorOs(faltam.map((raw) => raw.hu), { max: 2 })
             : await SkylineRastreio.rodizio({ ultimas: Math.max(1, Math.ceil((Number(reg.total) || 10500) / 500)) });
         } catch (_) { r = null; }
+        if (r && Array.isArray(r.faltam) && faltam.length) {
+          // OS que o WMS foi consultado e não trouxe (não existe no rastreio): não insiste nelas
+          const resta = new Set(r.faltam);
+          const agoraCache = new Set((r.itens || []).map((x) => String(x.os || "").toUpperCase()));
+          faltam.slice(0, 50).forEach((raw) => {
+            const os = String(raw.hu).toUpperCase();
+            if (!resta.has(os) && !agoraCache.has(os)) naoAchadas.add(os);
+          });
+        }
         const itens = r?.itens || reg.itens || [];
         // 4) tabela = TODAS as peças do WMS + 1 linha provisória para cada OS que ainda não chegou
         const doWms = montarPecas(itens);

@@ -38,24 +38,25 @@ const ProducaoDash = {
     { prod: 18, nome: "Kauan", match: "kaua" }
   ],
   POSICOES_NOVAS: [
-    { prod: 1, nome: "Diego", match: "diego" }, // veio da PROD9 em 11/11
+    // 02/12: nova distribuição das bancadas (sem zerar: cada PROD mantém o que já tem)
+    { prod: 1, nome: "Gustavo", match: "gustavo mendes|gustavo.mendes" }, // gustavo.mendes@gruposkytech.com.br
     { prod: 2, nome: "Noemi", match: "noemi" },
-    { prod: 3, nome: "Allef", match: "allef|allef.moises", desde: "2026-10-30" }, // allef.moises@gruposkytech.com.br
+    { prod: 3, nome: null, match: null },
     { prod: 4, nome: "Fernanda", match: "fernanda" },
     { prod: 5, nome: "Fran", match: "fran dias" },
-    { prod: 6, nome: "Alan", match: "alan farias|alan.farias|alan", zeradoEm: "2026-11-16T07:35:00-03:00" }, // 16/11: Jorge foi p/ PROD17 — PROD6 zerada (só o que entrar a partir de agora)
+    { prod: 6, nome: "Alan", match: "alan farias|alan.farias|alan", zeradoEm: "2026-11-16T07:35:00-03:00" }, // alan.farias@gruposkytech.com.br
     { prod: 7, nome: "Karol", match: "karol" },
-    { prod: 8, nome: "Fellipe Couto", match: "fellipe couto|fellipe.couto|felipe couto" },
-    { prod: 9, nome: "Gustavo", match: "gustavo mendes|gustavo.mendes", zeradoEm: "2026-11-16T07:35:00-03:00" }, // 25/11: gustavo.mendes@gruposkytech.com.br (contas teste removidas) — 16/11: Thaís foi p/ PROD16 — PROD9 zerada (só o que entrar a partir de agora)
-    { prod: 10, nome: "João", match: "joao" },
-    { prod: 11, nome: "André", match: "andre guilherme|andre.guilherme" },
-    { prod: 12, nome: "Douglas Domingos", match: "douglas domingos|douglas.domingos" }, // 25/11: douglas.domingos@gruposkytech.com.br
-    { prod: 13, nome: null, match: null, zeradoEm: "2026-11-27T10:45:00-03:00", desdeAcumulado: "2026-11-27" }, // 27/11: PROD13 zerada (19 aparelhos parados desde 23/11 saem da conta)
-    { prod: 14, nome: "Nicolas", match: "nicolas baldiviezo|nicolas.baldiviezo", desde: "2026-11-27", desdeAcumulado: "2026-11-27", zeradoEm: "2026-11-27T00:00:00-03:00" }, // 27/11: Moisés saiu — nicolas.baldiviezo@gruposkytech.com.br, conta a partir de 27/11
-    { prod: 15, nome: "Erick Rodrigo", match: "erick rodrigo|erick.rodrigo|erik rodrigo" }, // 25/11: erick.rodrigo@gruposkytech.com.br
-    { prod: 16, nome: "Thaís Mazoline", match: "thais mazoline|thais.mazoline|tais mazoline" }, // veio da PROD9 em 16/11
-    { prod: 17, nome: "Jorge", match: "jorge" }, // veio da PROD6 em 16/11
-    { prod: 18, nome: "Kauan", match: "kaua" }
+    { prod: 8, nome: "Diego", match: "diego" },
+    { prod: 9, nome: "João Pedro", match: "joao pedro|joao.pedro" }, // joao.pedro@gruposkytech.com.br
+    { prod: 10, nome: "Erick", match: "erick rodrigo|erick.rodrigo|erik rodrigo" }, // erick.rodrigo@gruposkytech.com.br
+    { prod: 11, nome: "Douglas", match: "douglas domingos|douglas.domingos" }, // douglas.domingos@gruposkytech.com.br
+    { prod: 12, nome: "Jorge", match: "jorge" },
+    { prod: 13, nome: "André", match: "andre guilherme|andre.guilherme" },
+    { prod: 14, nome: "Allef", match: "allef|allef.moises" }, // allef.moises@gruposkytech.com.br
+    { prod: 15, nome: "João Vitor", match: "joao vitor|joao.vitor|joao victor|joao.victor" },
+    { prod: 16, nome: "Thaís Mazoline", match: "thais mazoline|thais.mazoline|tais mazoline" },
+    { prod: 17, nome: "Nicolas", match: "nicolas baldiviezo|nicolas.baldiviezo" }, // nicolas.baldiviezo@gruposkytech.com.br
+    { prod: 18, nome: "Dalisson", match: "dalisson|dalison" }
   ],
 
   /** "PROD 7 — Karol" (ou "PROD 13 — Sem técnico definido"). */
@@ -323,7 +324,8 @@ const ProducaoDash = {
    * que está pronto na bancada mas não apareceu nas movimentações de endereço.
    */
   CQE_CACHE_KEY: "skyline_prod_aguardando_cqe_v1",
-  CQE_CACHE_MS: 300000, // 01/12: WMS limitado a 2 consultas/min — lista do CQE a cada ~5 min
+  CQE_CACHE_MS: 120000, // 02/12: lista do CQE a cada 2 min (divide a vaga com as movimentações)
+  _CQE_CACHE_ANTIGO_MS: 300000, // 01/12: WMS limitado a 2 consultas/min — lista do CQE a cada ~5 min
   _cqe: null,
   _cqeBuscando: false,
   aguardandoCqeAgora(onReady) {
@@ -886,7 +888,8 @@ const ProducaoDash = {
   MOV_LIMITE: 5000,
   MOV_MAX_PAGINAS: 120,
   MOV_MAX_DIAS: 93,
-  MOV_CACHE_MS: 240000, // 01/12: WMS limitado a 2 consultas/min — movimentações a cada ~4 min (reparo continua de 2 em 2)
+  MOV_CACHE_MS: 60000, // 02/12: tenta de 1 em 1 min (o limitador segura se o WMS recusar)
+  _MOV_CACHE_ANTIGO_MS: 240000, // 01/12: WMS limitado a 2 consultas/min — movimentações a cada ~4 min (reparo continua de 2 em 2)
   _movCache: {},
 
   prodDoEndereco(endereco) {
@@ -1015,7 +1018,8 @@ const ProducaoDash = {
           // Limite do WMS (429): na 1ª página não insiste (usa o que já tem e tenta na próxima volta);
           // no meio da paginação espera a vez (1/min) para não perder as páginas já baixadas.
           if (res.status === 429) {
-            if (pag === 0 || tent === 25) break;
+            // 02/12: sem nada para mostrar (Acumulado "—"), espera a vez e insiste em vez de desistir
+            if ((pag === 0 && this._movRaw) || tent === 25) break;
             await new Promise((r) => setTimeout(r, 62000 + Math.random() * 8000));
             continue;
           }
@@ -1152,8 +1156,15 @@ const ProducaoDash = {
     if (!fresco && !(c && c.loading)) {
       this._movCache[k] = { at: c?.at || 0, data: c?.data ?? null, loading: true };
       this.fetchMovimentosEndereco(start, end, todos).then((data) => {
-        this._movCache[k] = { at: Date.now(), data, loading: false };
-        if (data?.length && typeof onReady === "function") onReady();
+        // 02/12: se o WMS recusou (limite), NÃO apaga os endereços que já estavam na tela;
+        // e tenta de novo em ~20 s em vez de esperar o ciclo inteiro
+        const antes = this._movCache[k]?.data ?? null;
+        const ok = !!(data && data.length);
+        this._movCache[k] = { at: ok ? Date.now() : Date.now() - this.MOV_CACHE_MS + 20000, data: ok ? data : antes, loading: false };
+        if (typeof onReady === "function") onReady();
+      }).catch(() => {
+        const atual = this._movCache[k];
+        this._movCache[k] = { at: Date.now() - this.MOV_CACHE_MS + 20000, data: atual?.data ?? null, loading: false };
       });
     }
     return this._movCache[k]?.data ?? null;
@@ -1260,7 +1271,54 @@ const ProducaoDash = {
    *                PROD n ou PROD n PRONTO (de qualquer dia). Já passou no CQE (aprovado / aguardando NF) não entra.
    * recebidos = acumulado; recebidosDia = Receb. Dia. null = sem dados de endereço (a tela usa a regra antiga).
    */
+  /**
+   * 02/12: a tela só mostra os números quando TODAS as colunas têm dado — reparo (relatório) +
+   * endereços (movimentações do WMS: Receb. Dia, Acumulado, Reparo, Pausa) + lista do CQE (Pronto).
+   * Enquanto falta algo, cobre a tela (sem mensagem). Depois de pronta uma vez,
+   * não bloqueia mais (as atualizações seguintes só trocam os números). Limite: 5 min — se o WMS não
+   * responder, mostra o que tem com um aviso.
+   */
+  _portaoInicio: 0,
+  _portaoLiberado: false,
+  _portao(pronto, falta) {
+    // 02/12: sem tela de bloqueio — a página aparece normal e os números entram assim que chegam
+    this._portaoLiberado = true;
+    try { const el = document.getElementById("skylinePortao"); if (el) el.remove(); } catch (_) { /* sem DOM */ }
+    return;
+    if (typeof document === "undefined" || this._portaoLiberado) return;
+    if (!this._portaoInicio) this._portaoInicio = Date.now();
+    let el = document.getElementById("skylinePortao");
+    const estourou = Date.now() - this._portaoInicio > 5 * 60000;
+    if (pronto || estourou) {
+      this._portaoLiberado = true;
+      if (el) el.remove();
+      return;
+    }
+    if (!el) {
+      // 02/12: sem mensagem — só esconde os números até todas as colunas chegarem
+      el = document.createElement("div");
+      el.id = "skylinePortao";
+      let fundo = "#fff";
+      try { fundo = getComputedStyle(document.body).backgroundColor || fundo; if (fundo === "rgba(0, 0, 0, 0)" || fundo === "transparent") fundo = "#fff"; } catch (_) { /* sem estilo */ }
+      el.style.cssText = `position:fixed;inset:0;z-index:9999;background:${fundo}`;
+      document.body.appendChild(el);
+    }
+  },
+
   fotoAgora(allRows, onReady) {
+    const foto = this._fotoAgoraInterna(allRows, onReady);
+    const faltas = [];
+    if (!foto || foto.recebidos == null) faltas.push("endereços das bancadas (Receb. Dia, Acumulado, Reparo, Pausa)");
+    if (!this._cqe) faltas.push("lista do CQE (Pronto)");
+    this._portao(!faltas.length, faltas.join(" e "));
+    if (!this._portaoLiberado && typeof onReady === "function") {
+      clearTimeout(this._portaoTimer);
+      this._portaoTimer = setTimeout(() => { try { onReady(); } catch (_) { /* tela fechada */ } }, 5000); // reavalia
+    }
+    return foto;
+  },
+
+  _fotoAgoraInterna(allRows, onReady) {
     if (typeof onReady === "function") this._ultimoOnReady = onReady; // redesenha quando os intervalos do WMS chegam
     const st = (r) => String(r?._workRaw?.status || "").toLowerCase();
     let reparo = allRows
@@ -1567,7 +1625,7 @@ const ProducaoDash = {
       }
     };
 
-    const { reload } = SkylineDash.bindDateFilters({ onChange: renderDashboard, onReload: loadData, autoRefreshMs: 120000 });
+    const { reload } = SkylineDash.bindDateFilters({ onChange: renderDashboard, onReload: loadData, autoRefreshMs: 60000 }); // 02/12: de 1 em 1 min
   },
 
   computeTotals(filtered) {
@@ -1659,7 +1717,7 @@ const ProducaoDash = {
       }
     };
 
-    const { reload } = SkylineDash.bindDateFilters({ onChange: renderDashboard, onReload: loadData, autoRefreshMs: 120000 });
+    const { reload } = SkylineDash.bindDateFilters({ onChange: renderDashboard, onReload: loadData, autoRefreshMs: 60000 }); // 02/12: de 1 em 1 min
   }
 };
 
@@ -1673,5 +1731,5 @@ const ProducaoDash = {
   if (Array.isArray(SkylineDash.REFRESH_CYCLE_PAGES)) {
     SkylineDash.REFRESH_CYCLE_PAGES = SkylineDash.REFRESH_CYCLE_PAGES.filter((p) => p !== pagina);
   }
-  SkylineDash.FETCH_IDB_TTL_MS = Math.min(SkylineDash.FETCH_IDB_TTL_MS || 110000, 110000);
+  SkylineDash.FETCH_IDB_TTL_MS = Math.min(SkylineDash.FETCH_IDB_TTL_MS || 55000, 55000); // 02/12: relatório novo a cada 1 min
 })();

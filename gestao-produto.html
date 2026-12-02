@@ -9,7 +9,7 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
   <script src="skyline-version.js?v=3"></script>
-  <script src="skyline-dash.js?v=110"></script>
+  <script src="skyline-dash.js?v=111"></script>
   <script src="skyline-chaves.js?v=3"></script>
   <script src="skyline-rastreio.js?v=14"></script>
   <style>
@@ -1847,7 +1847,8 @@
             allRows = rowsRastreio;
             saveSession();
             renderDashboard();
-            SkylineDash.showStatus(statusEl, `${allRows.length} peça(s) solicitada(s) · api-rastreio-imei (cada pedido com sua data).`, false);
+            { const prov = new Set(allRows.filter((x) => x.provisoria).map((x) => x.id)).size;
+              SkylineDash.showStatus(statusEl, `${allRows.length} peça(s) pedida(s) · todas as peças de cada OS (WMS)${prov ? ` · ${prov} OS de hoje ainda carregando do WMS (1 consulta/min)` : ""}.`, false); }
             return;
           }
         } catch (errRas) {

@@ -51,23 +51,24 @@ const SkylineFluxoTecnico = {
     { prod: "PROD18", match: "kaua" }
   ],
   EQUIPE_NOVA: [
-    { prod: "PROD1", match: "diego" },
+    // 02/12: nova distribuição das bancadas
+    { prod: "PROD1", match: "gustavo mendes|gustavo.mendes" },
     { prod: "PROD2", match: "noemi" },
-    { prod: "PROD3", match: "allef|allef.moises" },
     { prod: "PROD4", match: "fernanda" },
     { prod: "PROD5", match: "fran dias" },
-    { prod: "PROD6", match: "alan farias|alan.farias|alan" }, // alan.farias@gruposkytech.com.br
+    { prod: "PROD6", match: "alan farias|alan.farias|alan" },
     { prod: "PROD7", match: "karol" },
-    { prod: "PROD8", match: "felipe|fellipe" },
-    { prod: "PROD9", match: "gustavo mendes|gustavo.mendes" }, // gustavo.mendes@gruposkytech.com.br
-    { prod: "PROD10", match: "joao" },
-    { prod: "PROD11", match: "andre guilherme|andre.guilherme" },
-    { prod: "PROD12", match: "douglas domingos|douglas.domingos" },
-    { prod: "PROD14", match: "nicolas baldiviezo|nicolas.baldiviezo" }, // 27/11: nicolas.baldiviezo@gruposkytech.com.br
-    { prod: "PROD15", match: "erick rodrigo|erick.rodrigo|erik rodrigo" },
+    { prod: "PROD8", match: "diego" },
+    { prod: "PROD9", match: "joao pedro|joao.pedro" },
+    { prod: "PROD10", match: "erick rodrigo|erick.rodrigo|erik rodrigo" },
+    { prod: "PROD11", match: "douglas domingos|douglas.domingos" },
+    { prod: "PROD12", match: "jorge" },
+    { prod: "PROD13", match: "andre guilherme|andre.guilherme" },
+    { prod: "PROD14", match: "allef|allef.moises" },
+    { prod: "PROD15", match: "joao vitor|joao.vitor|joao victor|joao.victor" },
     { prod: "PROD16", match: "thais mazoline|thais.mazoline|tais mazoline" },
-    { prod: "PROD17", match: "jorge" },
-    { prod: "PROD18", match: "kaua" }
+    { prod: "PROD17", match: "nicolas baldiviezo|nicolas.baldiviezo" },
+    { prod: "PROD18", match: "dalisson|dalison" }
   ],
 
   fold(s) {
