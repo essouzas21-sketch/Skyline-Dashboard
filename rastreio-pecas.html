@@ -122,7 +122,7 @@
       <label class="chk"><input type="checkbox" id="fPend" /> Só pendentes</label>
       <button type="button" id="fLimpar">Limpar</button>
     </div>
-    <div class="nota">O período filtra pela data de solicitação da peça. Com "Só pendentes" marcado, aparecem todas as peças ainda não recebidas ou não casadas, de qualquer data.</div>
+    <div class="nota">Abre com todas as peças. Para filtrar, use a busca, a localização, o status ou as datas (data em que a peça foi pedida). "Limpar" volta a mostrar tudo.</div>
     <div class="tw" style="margin-top:8px">
       <table class="tab-pecas">
         <colgroup><col class="c-os"><col class="c-ap"><col class="c-pc"><col class="c-lp"><col class="c-la"><col class="c-st"><col class="c-dt"><col class="c-dt"><col class="c-dt"><col class="c-es"></colgroup>
@@ -437,10 +437,9 @@
     });
 
     function periodoPadrao() {
-      const hoje = SD.todayISO();
-      const d = new Date(); d.setDate(d.getDate() - 30);
-      document.getElementById("fDe").value = SD.toLocalDateStr(d.toISOString());
-      document.getElementById("fAte").value = hoje;
+      // 02/12: abre com TODAS as peças (sem período); só filtra quando a pessoa escolher as datas
+      document.getElementById("fDe").value = "";
+      document.getElementById("fAte").value = "";
     }
 
     // ── carga ──
