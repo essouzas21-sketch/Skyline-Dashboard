@@ -38,25 +38,25 @@ const ProducaoDash = {
     { prod: 18, nome: "Kauan", match: "kaua" }
   ],
   POSICOES_NOVAS: [
-    // 02/12: nova distribuição das bancadas (sem zerar: cada PROD mantém o que já tem)
-    { prod: 1, nome: "Gustavo", match: "gustavo mendes|gustavo.mendes" }, // gustavo.mendes@gruposkytech.com.br
-    { prod: 2, nome: "Noemi", match: "noemi" },
-    { prod: 3, nome: null, match: null },
-    { prod: 4, nome: "Fernanda", match: "fernanda" },
-    { prod: 5, nome: "Fran", match: "fran dias" },
-    { prod: 6, nome: "Alan", match: "alan farias|alan.farias|alan", zeradoEm: "2026-11-16T07:35:00-03:00" }, // alan.farias@gruposkytech.com.br
-    { prod: 7, nome: "Karol", match: "karol" },
-    { prod: 8, nome: "Diego", match: "diego" },
-    { prod: 9, nome: "João Pedro", match: "joao pedro|joao.pedro" }, // joao.pedro@gruposkytech.com.br
-    { prod: 10, nome: "Erick", match: "erick rodrigo|erick.rodrigo|erik rodrigo" }, // erick.rodrigo@gruposkytech.com.br
-    { prod: 11, nome: "Douglas", match: "douglas domingos|douglas.domingos" }, // douglas.domingos@gruposkytech.com.br
-    { prod: 12, nome: "Jorge", match: "jorge" },
-    { prod: 13, nome: "André", match: "andre guilherme|andre.guilherme" },
-    { prod: 14, nome: "Allef", match: "allef|allef.moises" }, // allef.moises@gruposkytech.com.br
-    { prod: 15, nome: "João Vitor", match: "joao vitor|joao.vitor|joao victor|joao.victor" },
-    { prod: 16, nome: "Thaís Mazoline", match: "thais mazoline|thais.mazoline|tais mazoline" },
-    { prod: 17, nome: "Nicolas", match: "nicolas baldiviezo|nicolas.baldiviezo" }, // nicolas.baldiviezo@gruposkytech.com.br
-    { prod: 18, nome: "Dalisson", match: "dalisson|dalison" }
+    // 02/12: nova distribuição das bancadas — TODAS as PROD zeradas às 09:45 de 02/12 (o pessoal refaz tudo)
+    { prod: 1, nome: "Gustavo", match: "gustavo mendes|gustavo.mendes", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" }, // gustavo.mendes@gruposkytech.com.br
+    { prod: 2, nome: "Noemi", match: "noemi", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" },
+    { prod: 3, nome: null, match: null, zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" },
+    { prod: 4, nome: "Fernanda", match: "fernanda", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" },
+    { prod: 5, nome: "Fran", match: "fran dias", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" },
+    { prod: 6, nome: "Alan", match: "alan farias|alan.farias|alan", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" }, // alan.farias@gruposkytech.com.br
+    { prod: 7, nome: "Karol", match: "karol", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" },
+    { prod: 8, nome: "Diego", match: "diego", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" },
+    { prod: 9, nome: "João Pedro", match: "joao pedro|joao.pedro", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" }, // joao.pedro@gruposkytech.com.br
+    { prod: 10, nome: "Erick", match: "erick rodrigo|erick.rodrigo|erik rodrigo", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" }, // erick.rodrigo@gruposkytech.com.br
+    { prod: 11, nome: "Douglas", match: "douglas domingos|douglas.domingos", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" }, // douglas.domingos@gruposkytech.com.br
+    { prod: 12, nome: "Jorge", match: "jorge", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" },
+    { prod: 13, nome: "André", match: "andre guilherme|andre.guilherme", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" },
+    { prod: 14, nome: "Allef", match: "allef|allef.moises", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" }, // allef.moises@gruposkytech.com.br
+    { prod: 15, nome: "João Vitor", match: "joao vitor|joao.vitor|joao victor|joao.victor", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" },
+    { prod: 16, nome: "Thaís Mazoline", match: "thais mazoline|thais.mazoline|tais mazoline", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" },
+    { prod: 17, nome: "Nicolas", match: "nicolas baldiviezo|nicolas.baldiviezo", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" }, // nicolas.baldiviezo@gruposkytech.com.br
+    { prod: 18, nome: "Dalisson", match: "dalisson|dalison", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" }
   ],
 
   /** "PROD 7 — Karol" (ou "PROD 13 — Sem técnico definido"). */

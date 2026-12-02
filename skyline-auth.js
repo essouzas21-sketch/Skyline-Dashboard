@@ -52,9 +52,24 @@ const SkylineAuth = (() => {
     return cfg().profilesTable || "skyline_profiles";
   }
 
+  // 02/12: cópia da sessão também no localStorage (30 dias) — a TV continua logada quando a
+  // página recarrega por causa de um deploy (Commit + Push), mesmo se a rede/Supabase falhar nessa hora.
+  const PERSIST_KEY = "skyline_auth_session_tv_v1";
+  const PERSIST_MS = 30 * 86400 * 1000;
+
+  function readPersist() {
+    try {
+      const s = JSON.parse(localStorage.getItem(PERSIST_KEY) || "null");
+      if (!s || !s.email || !s.at || Date.now() - s.at > PERSIST_MS) return null;
+      return s;
+    } catch {
+      return null;
+    }
+  }
+
   function readMirror() {
     try {
-      const raw = sessionStorage.getItem(SESSION_KEY);
+      const raw = sessionStorage.getItem(SESSION_KEY) || (readPersist() ? JSON.stringify(readPersist()) : null);
       if (!raw) return null;
       const s = JSON.parse(raw);
       if (!s || !s.email) return null;
@@ -72,7 +87,8 @@ const SkylineAuth = (() => {
 
   function writeMirror(session) {
     if (!session) {
-      sessionStorage.removeItem(SESSION_KEY);
+      try { sessionStorage.removeItem(SESSION_KEY); } catch (_) { /* sem storage */ }
+      try { localStorage.removeItem(PERSIST_KEY); } catch (_) { /* sem storage */ }
       _session = null;
       return;
     }
@@ -83,7 +99,8 @@ const SkylineAuth = (() => {
       active: session.active !== false,
       at: Date.now()
     };
-    sessionStorage.setItem(SESSION_KEY, JSON.stringify(next));
+    try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(next)); } catch (_) { /* sem storage */ }
+    try { localStorage.setItem(PERSIST_KEY, JSON.stringify(next)); } catch (_) { /* sem storage */ }
     _session = next;
   }
 
@@ -175,6 +192,14 @@ const SkylineAuth = (() => {
     if (error) throw error;
     const authSession = data?.session;
     if (!authSession?.user) {
+      // 02/12: sem sessão do Supabase nesta carga (token expirou / rede) — mantém a TV logada com a
+      // última sessão guardada; só sai pelo botão "Sair".
+      const guardada = readPersist();
+      if (guardada && guardada.active !== false) {
+        _session = guardada;
+        try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(guardada)); } catch (_) { /* sem storage */ }
+        return _session;
+      }
       writeMirror(null);
       return null;
     }
@@ -382,6 +407,8 @@ const SkylineAuth = (() => {
       return getSession();
     } catch (err) {
       console.error("[SkylineAuth]", err);
+      // 02/12: falha de rede/Supabase ao recarregar — se já estava logado, continua na tela
+      if (getSession()) return getSession();
       if (!isPublicPage()) {
         const next = encodeURIComponent(
           location.pathname.split("/").pop() + location.search + location.hash
