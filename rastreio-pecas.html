@@ -15,7 +15,9 @@
       --shadow: 0 4px 16px rgba(45, 31, 66, 0.22); --line: rgba(105, 73, 146, 0.16); --soft: #faf8fc;
     }
     * { box-sizing: border-box; }
+    html, body { max-width: 100%; overflow-x: hidden; }
     body { margin: 0; background: var(--bg); color: var(--text); font-family: "Segoe UI", system-ui, sans-serif; padding: 12px 16px 24px; }
+    .card, .kpis, .top { min-width: 0; max-width: 100%; }
     .top { display: flex; align-items: center; gap: 14px; color: #fff; flex-wrap: wrap; margin-bottom: 10px; }
     .top a.back { color: #fff; text-decoration: none; font-weight: 700; font-size: 0.8rem; opacity: 0.85; }
     .top h1 { margin: 0; font-size: 1.5rem; font-weight: 800; }
@@ -23,7 +25,7 @@
     .top .st { margin-left: auto; font-size: 0.78rem; opacity: 0.9; text-align: right; }
     .top button { height: 32px; border: 0; border-radius: 9px; background: #fff; color: #694992; font-weight: 800; padding: 0 12px; cursor: pointer; }
 
-    .kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; margin-bottom: 10px; }
     .kpi { background: var(--card); border-radius: 12px; padding: 10px 14px; box-shadow: var(--shadow); border-top: 5px solid var(--c, var(--accent)); cursor: pointer; min-width: 0; }
     .kpi.sel { outline: 3px solid #fde68a; }
     .kpi .l { font-size: 0.68rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
@@ -45,13 +47,26 @@
     .ap .imei b { font-size: 1.3rem; color: var(--bg); letter-spacing: 0.02em; white-space: nowrap; overflow-wrap: normal; }
 
     /* filtros */
-    .filtros { display: grid; grid-template-columns: 2fr 1.3fr 1.3fr 1fr 1fr auto auto; gap: 8px; align-items: end; }
+    .filtros { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: flex-end; }
+    .filtros > * { min-width: 0; }
+    .filtros .f-busca { flex: 2 1 260px; }
+    .filtros .f-sel { flex: 1 1 200px; }
+    .filtros .f-data { flex: 0 1 150px; }
+    .filtros input, .filtros select { width: 100%; box-sizing: border-box; }
+    .filtros input[type="checkbox"] { width: auto; height: auto; }
     .filtros label { font-size: 0.68rem; font-weight: 800; text-transform: uppercase; color: var(--muted); display: flex; flex-direction: column; gap: 3px; }
     .filtros input, .filtros select { height: 36px; border: 1px solid #cfc3e0; border-radius: 8px; padding: 0 8px; font: inherit; font-size: 0.9rem; color: var(--text); background: #fff; min-width: 0; }
     .filtros button { height: 36px; border: 0; border-radius: 8px; padding: 0 12px; font-weight: 800; cursor: pointer; background: #ece6f4; color: var(--bg); }
-    .filtros .chk { flex-direction: row; align-items: center; gap: 6px; height: 36px; text-transform: none; font-size: 0.85rem; color: var(--text); }
+    .filtros .chk { flex-direction: row; align-items: center; gap: 6px; height: 36px; text-transform: none; font-size: 0.85rem; font-weight: 700; color: var(--text); white-space: nowrap; user-select: none; }
 
     table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+    table.tab-pecas { table-layout: fixed; min-width: 1080px; }
+    .rec-out { overflow-x: auto; }
+    col.c-os { width: 88px; } col.c-ap { width: 17%; } col.c-pc { width: 19%; } col.c-lp { width: 12%; } col.c-la { width: 13%; }
+    col.c-st { width: 15%; } col.c-dt { width: 86px; } col.c-es { width: 70px; }
+    td { overflow-wrap: anywhere; }
+    td .s { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    td .pill { white-space: normal; }
     th { position: sticky; top: 0; background: #f3eef9; text-align: left; font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--muted); padding: 7px 6px; cursor: pointer; white-space: nowrap; user-select: none; }
     td { padding: 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
     tr:hover td { background: var(--soft); }
@@ -65,7 +80,7 @@
     .vazio { color: var(--muted); padding: 18px; text-align: center; }
     .nota { font-size: 0.74rem; color: var(--muted); margin-top: 6px; }
     a.os { color: var(--bg); font-weight: 800; text-decoration: none; cursor: pointer; }
-    @media (max-width: 1100px) { .kpis { grid-template-columns: repeat(3, 1fr); } .filtros { grid-template-columns: 1fr 1fr; } }
+    @media (max-width: 700px) { .kpi .v { font-size: 1.7rem; } }
   </style>
 </head>
 <body>
@@ -99,17 +114,18 @@
   <section class="card">
     <h2><span>Peças</span><small id="lblTotal"></small></h2>
     <div class="filtros">
-      <label>Buscar (OS, IMEI, código ou nome da peça)<input id="fBusca" placeholder="ex.: OS010443, 3553…, BAT2712, TELA S21" /></label>
-      <label>Localização do aparelho<select id="fLocal"><option value="">Todas</option></select></label>
-      <label>Status da peça<select id="fStatus"><option value="">Todos</option></select></label>
-      <label>Pedido de<input type="date" id="fDe" /></label>
-      <label>até<input type="date" id="fAte" /></label>
+      <label class="f-busca">Buscar (OS, IMEI, código ou nome da peça)<input id="fBusca" placeholder="ex.: OS010443, 3553…, BAT2712, TELA S21" /></label>
+      <label class="f-sel">Localização do aparelho<select id="fLocal"><option value="">Todas</option></select></label>
+      <label class="f-sel">Status da peça<select id="fStatus"><option value="">Todos</option></select></label>
+      <label class="f-data">Pedido de<input type="date" id="fDe" /></label>
+      <label class="f-data">até<input type="date" id="fAte" /></label>
       <label class="chk"><input type="checkbox" id="fPend" /> Só pendentes</label>
       <button type="button" id="fLimpar">Limpar</button>
     </div>
     <div class="nota">O período filtra pela data de solicitação da peça. Com "Só pendentes" marcado, aparecem todas as peças ainda não recebidas ou não casadas, de qualquer data.</div>
     <div class="tw" style="margin-top:8px">
-      <table>
+      <table class="tab-pecas">
+        <colgroup><col class="c-os"><col class="c-ap"><col class="c-pc"><col class="c-lp"><col class="c-la"><col class="c-st"><col class="c-dt"><col class="c-dt"><col class="c-dt"><col class="c-es"></colgroup>
         <thead><tr>
           <th data-s="os">OS</th>
           <th data-s="imei">IMEI · modelo</th>
