@@ -324,7 +324,7 @@ const ProducaoDash = {
    * que está pronto na bancada mas não apareceu nas movimentações de endereço.
    */
   CQE_CACHE_KEY: "skyline_prod_aguardando_cqe_v1",
-  CQE_CACHE_MS: 120000, // 02/12: lista do CQE a cada 2 min (divide a vaga com as movimentações)
+  CQE_CACHE_MS: 300000, // 02/12: volta a ~5 min (limite do WMS)
   _CQE_CACHE_ANTIGO_MS: 300000, // 01/12: WMS limitado a 2 consultas/min — lista do CQE a cada ~5 min
   _cqe: null,
   _cqeBuscando: false,
@@ -888,7 +888,7 @@ const ProducaoDash = {
   MOV_LIMITE: 5000,
   MOV_MAX_PAGINAS: 120,
   MOV_MAX_DIAS: 93,
-  MOV_CACHE_MS: 60000, // 02/12: tenta de 1 em 1 min (o limitador segura se o WMS recusar)
+  MOV_CACHE_MS: 240000, // 02/12: volta a ~4 min — com 1/min todas as TVs batiam no limite do WMS e o Acumulado sumia
   _MOV_CACHE_ANTIGO_MS: 240000, // 01/12: WMS limitado a 2 consultas/min — movimentações a cada ~4 min (reparo continua de 2 em 2)
   _movCache: {},
 
@@ -1146,7 +1146,7 @@ const ProducaoDash = {
       this._movIdbLido = true;
       SkylineDash._idbGetFetch("mov_raw|v1").then((salvo) => {
         const d = salvo && salvo.data;
-        if (!d || !Array.isArray(d.itens) || Date.now() - (d.full || 0) > 6 * 3600 * 1000) return;
+        if (!d || !Array.isArray(d.itens) || Date.now() - (d.full || 0) > 5 * 86400 * 1000) return; // 02/12: abre já com os últimos endereços guardados (a carga nova chega em seguida)
         const atual = this._movCache[k];
         if (atual && atual.data) return;
         this._movCache[k] = { at: atual?.at || 0, data: this.loadMovimentosEndereco(d.itens, todos), loading: !!atual?.loading };
