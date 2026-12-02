@@ -146,14 +146,17 @@
 
   <script>
     const SD = SkylineDash;
-    const LIMITE_LINHAS = 12000; // 02/12: mostra todas
+    const BLOCO_LINHAS = 300; // 02/12: tabela com todas as peças, desenhada aos poucos (rola → carrega mais)
+    let mostrando = BLOCO_LINHAS;
+    let listaAtual = [];
     let pecas = [];        // uma linha por peça (os_peca_id)
     let mapaCompleto = new Map(); // OS/IMEI → aparelho (para o recebimento)
     let kpiSel = "";
     let ordem = { campo: "dSol", dir: -1 };
 
     const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-    const fmt = (t) => t ? new Date(t).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", "") : "";
+    const _fmtDH = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    const fmt = (t) => t ? _fmtDH.format(new Date(t)).replace(",", "") : "";
     const diaDe = (t) => t ? SD.toLocalDateStr(t) : "";
     const fold = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
     const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
@@ -165,8 +168,22 @@
       rec: { txt: "Recebida · aguardando casamento", cls: "p-rec", ordem: 3, pend: "cas" },
       cas: { txt: "Casada · falta aplicar", cls: "p-cas", ordem: 4, pend: "apl" },
       apl: { txt: "Aplicada no aparelho", cls: "p-apl", ordem: 5, pend: null },
-      can: { txt: "Cancelada", cls: "p-can", ordem: 6, pend: null }
+      can: { txt: "Cancelada", cls: "p-can", ordem: 6, pend: null },
+      prov: { txt: "Carregando do WMS…", cls: "p-nao", ordem: 0, pend: null }
     };
+    /** Peça do relatório de reparo (1 por OS) enquanto o bloco dessa OS não chegou do WMS. */
+    function pecaProvisoria(raw) {
+      const dp = raw.DATA_PEDIDO_SANKHYA;
+      const peca = raw.peca_requisitada || "";
+      return {
+        pid: `rep-${raw.hu}`, os: raw.hu || "", imei: raw.serial ? String(raw.serial) : "",
+        modelo: raw.descricao || "", statusAp: raw.status || "", sku: "", peca, origem: "",
+        locPeca: "Aguardando o WMS", locAp: "—", st: "prov", ordem: 0, solTxt: "Solicitada", recTxt: "?", casTxt: "?",
+        dSol: dp, dAce: null, dRec: null, dCas: null, dApl: null, dCan: null,
+        quemSol: raw.Nome_solicitante_peca || "", quemRec: "", quemCas: "", espera: -1, provisoria: true,
+        busca: fold([raw.hu, raw.serial, peca, raw.descricao].join(" "))
+      };
+    }
 
     function localAparelho(x) {
       const e = x.estoque;
@@ -315,12 +332,16 @@
         return String(va).localeCompare(String(vb), "pt-BR") * dir;
       });
       setTxt("lblTotal", `${lista.length} peça(s) · ${new Set(lista.map((p) => p.os || p.imei)).size} aparelho(s)`);
-      const mostra = lista.slice(0, LIMITE_LINHAS);
-      setTxt("notaLimite", lista.length > LIMITE_LINHAS ? `Mostrando as primeiras ${LIMITE_LINHAS} de ${lista.length}. Use a busca ou os filtros para achar o resto, ou exporte o CSV com todas.` : "");
-      document.getElementById("tbody").innerHTML = mostra.length ? mostra.map((p) => {
-        const s = ST[p.st];
-        const atraso = (s.pend === "rec" && p.espera > 3 * 86400000) || (s.pend === "cas" && p.espera > 86400000);
-        return `<tr>
+      listaAtual = lista;
+      if (mostrando < BLOCO_LINHAS) mostrando = BLOCO_LINHAS;
+      const mostra = lista.slice(0, mostrando);
+      setTxt("notaLimite", lista.length > mostra.length ? `Mostrando ${mostra.length} de ${lista.length} — role a tabela para ver as próximas (ou exporte o CSV com todas).` : "");
+      document.getElementById("tbody").innerHTML = mostra.length ? mostra.map(linhaHtml).join("") : `<tr><td colspan="10" class="vazio">Nenhuma peça com esses filtros.</td></tr>`;
+    }
+    function linhaHtml(p) {
+      const s = ST[p.st];
+      const atraso = (s.pend === "rec" && p.espera > 3 * 86400000) || (s.pend === "cas" && p.espera > 86400000);
+      return `<tr>
           <td class="mono"><a class="os" data-os="${esc(p.os || p.imei)}">${esc(p.os || "—")}</a></td>
           <td><span class="mono">${esc(p.imei)}</span><span class="s">${esc(p.modelo)}</span></td>
           <td><b class="mono">${esc(p.sku || "—")}</b><span class="s">${esc(p.peca)}</span></td>
@@ -332,8 +353,16 @@
           <td class="mono">${fmt(p.dCas)}<span class="s">${p.dApl ? "aplicada " + fmt(p.dApl) : ""}</span></td>
           <td class="${atraso ? "atraso" : ""}">${esperaTxt(p.espera)}</td>
         </tr>`;
-      }).join("") : `<tr><td colspan="10" class="vazio">Nenhuma peça com esses filtros.</td></tr>`;
     }
+    // rolou até perto do fim da tabela: desenha as próximas linhas (sem travar a tela com milhares de uma vez)
+    document.querySelector(".tw").addEventListener("scroll", (e) => {
+      const el = e.currentTarget;
+      if (el.scrollTop + el.clientHeight < el.scrollHeight - 300 || mostrando >= listaAtual.length) return;
+      const de = mostrando;
+      mostrando += BLOCO_LINHAS;
+      document.getElementById("tbody").insertAdjacentHTML("beforeend", listaAtual.slice(de, mostrando).map(linhaHtml).join(""));
+      setTxt("notaLimite", listaAtual.length > mostrando ? `Mostrando ${mostrando} de ${listaAtual.length} — role a tabela para ver as próximas (ou exporte o CSV com todas).` : "");
+    });
 
     function render() { renderKpis(); renderTabela(); }
 
@@ -402,7 +431,7 @@
     // ── filtros / ordenação / KPIs clicáveis ──
     ["fBusca", "fLocal", "fStatus", "fDe", "fAte", "fPend"].forEach((id) => {
       const el = document.getElementById(id);
-      el.addEventListener(id === "fBusca" ? "input" : "change", () => { if (id === "fDe" || id === "fAte") renderKpis(); renderTabela(); });
+      el.addEventListener(id === "fBusca" ? "input" : "change", () => { mostrando = BLOCO_LINHAS; if (id === "fDe" || id === "fAte") renderKpis(); renderTabela(); });
     });
     document.getElementById("fLimpar").addEventListener("click", () => {
       ["fBusca", "fLocal", "fStatus"].forEach((id) => { document.getElementById(id).value = ""; });
@@ -453,28 +482,35 @@
         // 1) mostra na hora o que já está guardado no navegador; 2) a cada minuto atualiza 1 bloco
         //    de 500 aparelhos (do mais novo ao mais antigo, rodando por todos). Nunca mostra erro de API.
         const k = `ev|${JSON.stringify({})}`;
-        if (!pecas.length) {
-          const reg0 = SkylineRastreio._mem[k] || (await SkylineRastreio._idbGet(k));
-          if (reg0 && Array.isArray(reg0.itens) && reg0.itens.length) {
-            pecas = montarPecas(reg0.itens);
-            preencherSelects();
-            render();
-          }
-        }
-        const reg = SkylineRastreio._mem[k] || (await SkylineRastreio._idbGet(k)) || {};
-        const blocos = Math.max(1, Math.ceil((Number(reg.total) || 10500) / 500));
-        const r = await SkylineRastreio.rodizio({ ultimas: blocos });
-        const itens = r?.itens || [];
-        if (itens.length) {
-          pecas = montarPecas(itens);
-          preencherSelects();
-          render();
-        }
-        const giro = Number((SkylineRastreio._mem[k] || {}).giro) || 0;
+        // 1) relatório de reparo (sem limite): toda OS que teve pedido de peça
+        let rep = [];
+        try { rep = SD.normalizeRows(await SD.fetchWebhook(SD.API_REPARO)); } catch (_) { rep = []; }
+        const comPedido = rep.filter((raw) => raw && raw.hu && raw.DATA_PEDIDO_SANKHYA);
+        // 2) o que já está guardado do WMS neste navegador
+        const reg = SkylineRastreio._mem[k] || (await SkylineRastreio._idbGet(k)) || { itens: [] };
+        const noCache = new Set((reg.itens || []).map((x) => String(x.os || "").toUpperCase()));
+        // 3) OS com pedido que ainda não vieram do WMS: busca primeiro os blocos delas (mais novas primeiro)
+        const faltam = comPedido.filter((raw) => !noCache.has(String(raw.hu).toUpperCase()))
+          .sort((x, y) => String(y.DATA_PEDIDO_SANKHYA).localeCompare(String(x.DATA_PEDIDO_SANKHYA)));
+        let r = null;
+        try {
+          r = faltam.length
+            ? await SkylineRastreio.buscarPorOs(faltam.map((raw) => raw.hu), { max: 2 })
+            : await SkylineRastreio.rodizio({ ultimas: Math.max(1, Math.ceil((Number(reg.total) || 10500) / 500)) });
+        } catch (_) { r = null; }
+        const itens = r?.itens || reg.itens || [];
+        // 4) tabela = TODAS as peças do WMS + 1 linha provisória para cada OS que ainda não chegou
+        const doWms = montarPecas(itens);
+        const osWms = new Set(itens.map((x) => String(x.os || "").toUpperCase()));
+        const prov = comPedido.filter((raw) => !osWms.has(String(raw.hu).toUpperCase())).map(pecaProvisoria);
+        pecas = doWms.concat(prov);
+        preencherSelects();
+        render();
         const hora = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-        setTxt("status", itens.length
-          ? `${pecas.length} peças em ${itens.length} aparelhos · ${r.novo ? `bloco ${Math.floor(r.pagina / 500) + 1}/${blocos} atualizado às ${hora}` : "WMS ocupado agora, mantendo os dados guardados"} · 1 bloco por minuto`
-          : "Carregando do WMS (1 bloco de 500 aparelhos por minuto, por causa do limite do WMS)…");
+        const osProv = prov.length;
+        setTxt("status", `${doWms.length} peças do WMS em ${new Set(doWms.map((p) => p.os)).size} OS` +
+          (osProv ? ` · ${osProv} OS ainda carregando (1 bloco de 500 aparelhos por minuto)` : " · tudo carregado") +
+          ` · ${r && (r.novo || r.faltam) ? `atualizado às ${hora}` : "WMS ocupado agora, tentando de novo em 1 min"}`);
       } catch (err) {
         setTxt("status", "WMS ocupado agora — mantendo os dados guardados e tentando de novo em 1 minuto.");
       } finally {
