@@ -39,9 +39,9 @@ const ProducaoDash = {
   ],
   POSICOES_NOVAS: [
     // 02/12: nova distribuição das bancadas — TODAS as PROD zeradas às 09:45 de 02/12 (o pessoal refaz tudo)
-    // 03/12 10:15: PROD1 zerada de novo — Pronto só com estes 6 aparelhos + o que for registrado daqui para frente
+    // 03/12 10:15: PROD1 zerada de novo — Pronto só com estes aparelhos + o que for registrado daqui para frente
     { prod: 1, nome: "Gustavo", match: "gustavo mendes|gustavo.mendes", zeradoEm: "2026-12-03T10:15:00-03:00", desdeAcumulado: "2026-12-03",
-      manterProntos: ["351331725216208", "353907445863458", "356544399021648", "359572903432933", "355317515090503", "354408831757650"] }, // gustavo.mendes@gruposkytech.com.br
+      manterProntos: ["353907445863458", "356544399021648", "359572903432933", "355317515090503", "354408831757650"] }, // gustavo.mendes@gruposkytech.com.br
     { prod: 2, nome: "Noemi", match: "noemi", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" },
     { prod: 3, nome: null, match: null, zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" },
     { prod: 4, nome: "Fernanda", match: "fernanda", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" },
@@ -1494,7 +1494,18 @@ const ProducaoDash = {
       const noPronto = this.prodProntoDoEndereco(a.endereco) === a.prod;
       if (!(noPronto && Number.isFinite(mov) && mov >= z)) prontos.splice(i, 1);
     }
-    return { reparo, recebidos, recebidosNovos, recebidosDia, prontos, outraOperacao };
+    // 03/12: Pronto = só o que a pessoa FINALIZOU no dia (período da tela), não o acumulado de dias anteriores.
+    // (prontosTodos fica com a lista completa — a tela Bancadas usa para mostrar o que está fisicamente na bancada)
+    const prontosTodos = prontos.slice();
+    const diaFim = (a) => {
+      const fim = this.parseDt(a?._row?._workRaw?.["Fim do Reparo"]);
+      if (fim) return SkylineDash.toLocalDateStr(fim.toISOString());
+      return a?.created_at ? SkylineDash.toLocalDateStr(a.created_at) : null;
+    };
+    for (let i = prontos.length - 1; i >= 0; i--) {
+      if (!noPeriodo(diaFim(prontos[i]))) prontos.splice(i, 1);
+    }
+    return { reparo, recebidos, recebidosNovos, recebidosDia, prontos, prontosTodos, outraOperacao };
   },
 
   ehPronto(raw) {
