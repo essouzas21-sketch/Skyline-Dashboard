@@ -1494,6 +1494,24 @@ const ProducaoDash = {
       const noPronto = this.prodProntoDoEndereco(a.endereco) === a.prod;
       if (!(noPronto && Number.isFinite(mov) && mov >= z)) prontos.splice(i, 1);
     }
+    // 03/12: o que o Orlando (CQE/gestão) finalizou ou bipou para o PRONTO não conta no Pronto do técnico
+    const ehOrlando = (u) => /(^|[^a-z])orlando([^a-z]|$)|orlando\.pereira/.test(String(u || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
+    for (let i = prontos.length - 1; i >= 0; i--) {
+      const a = prontos[i];
+      if (ehOrlando(a?.raw?.usuario) || ehOrlando(a?._row?._workRaw?.["Usuario final"])) prontos.splice(i, 1);
+    }
+    // 03/12: aparelho PAUSADO no nome de outro técnico (ex.: pausado pelo Jorge e levado para a PROD18)
+    // não conta no Receb. Dia / Acumulado da bancada onde está — continua na Pausa de quem pausou
+    const pausadoDeOutro = (a) => {
+      const raw = a?._row?._workRaw;
+      if (!raw || String(raw.status || "").toLowerCase() !== "pausado") return false;
+      const pos = this.POSICOES.find((q) => q.prod === a.prod);
+      const quem = raw["Usuário reparo"] || raw["Usuario inicio"] || "";
+      return !!(pos && pos.match && quem && !this.matchesUserFilter(SkylineDash.normalizeUserName(quem), [pos.match]));
+    };
+    [recebidosDia, recebidos, recebidosNovos].forEach((l) => {
+      for (let i = l.length - 1; i >= 0; i--) if (pausadoDeOutro(l[i])) l.splice(i, 1);
+    });
     // 03/12: Pronto = só o que a pessoa FINALIZOU no dia (período da tela), não o acumulado de dias anteriores.
     // (prontosTodos fica com a lista completa — a tela Bancadas usa para mostrar o que está fisicamente na bancada)
     const prontosTodos = prontos.slice();
