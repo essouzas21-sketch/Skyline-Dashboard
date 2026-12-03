@@ -1671,6 +1671,13 @@
         if (r.tipo === "comprada") gasto[i] += r.valor || 0;
       });
       // 01/12: tabela de 1 em 1 hora (compradas = pedidos feitos · recebidas)
+      // 03/12: peças pedidas pela tela de reparo (vai só na legenda/gráfico)
+      const pedTec = baldes.map(() => 0);
+      const tecPeriodo = (pedTecRows || []).filter((p) => {
+        const dia = SkylineDash.toLocalDateStr(p.data);
+        return dia && dia >= start && dia <= end;
+      });
+      tecPeriodo.forEach((p) => { const i = pos.get(chaveDe(p)); if (i != null) pedTec[i]++; });
       const tabHora = document.getElementById("tabHora");
       if (tabHora) {
         if (modo === "hora") {
@@ -1695,6 +1702,7 @@
           labels: baldes.map((b) => b.label),
           datasets: [
             { label: "Compradas (pedido)", data: pedidas, backgroundColor: SKY.accent, borderRadius: 3, maxBarThickness: 26 },
+            { label: "Peças pedidas pelo reparo", data: pedTec, backgroundColor: "#d97706", borderRadius: 3, maxBarThickness: 26 },
             { label: "Recebidas", data: serie.comprada, backgroundColor: SKY.primary, borderRadius: 3, maxBarThickness: 26 },
             { label: "Aceitas", data: serie.aceita, backgroundColor: SKY.green, borderRadius: 3, maxBarThickness: 26 },
             { label: "Recusadas", data: serie.recusada, backgroundColor: SKY.red, borderRadius: 3, maxBarThickness: 26 }
@@ -1772,6 +1780,39 @@
      */
     let fonteRastreio = false; // true = allRows veio do rastreio (cada peça pedida = 1 linha)
     let compraRows = null; // eventos de compra (RECEBER/ACEITAR/CANCELAR) — null = ainda não carregou
+    let pedTecRows = []; // 03/12: pedidos de peça feitos no REPARO (técnico) — {os, data, tecnico}
+
+    /** 03/12: pedidos de peça que vieram do reparo (técnico pausou e pediu peça).
+     *  WMS: evento REPARO/PEDIDO_PECA · relatório: etapa_origem = "reparo" (1 por OS, o mais recente). */
+    function montarPedidosTecnico(itens, rep) {
+      const ehGestao = (u) => /^(helen|alexandre|rafael|orlando)/i.test(String(u || "").trim());
+      const tecRep = new Map();
+      (rep || []).forEach((raw) => { if (raw && raw.hu && raw["Usuário reparo"]) tecRep.set(String(raw.hu).toUpperCase(), raw["Usuário reparo"]); });
+      const out = [];
+      (itens || []).forEach((x) => {
+        const os = String(x.os || "").toUpperCase();
+        const ev = (x.eventos || []).filter((e) => e && e.data).sort((a, b) => String(a.data).localeCompare(String(b.data)));
+        ev.forEach((e, i) => {
+          if (e.etapa !== "REPARO" || e.evento !== "PEDIDO_PECA") return;
+          // técnico = quem fez o reparo antes (não a Gestão de Peças, que só registra o pedido)
+          let tec = !ehGestao(e.usuario) ? e.usuario : null;
+          for (let j = i - 1; !tec && j >= 0; j--) {
+            const a = ev[j];
+            if (a.etapa === "REPARO" && a.usuario && !ehGestao(a.usuario)) tec = a.usuario;
+          }
+          out.push({ os, data: e.data, tecnico: SkylineDash.normalizeUserName(tec || tecRep.get(os) || "—") });
+        });
+      });
+      // relatório: pedidos do reparo que o WMS ainda não trouxe (limite de consultas)
+      (rep || []).forEach((raw) => {
+        if (!raw || raw.etapa_origem !== "reparo" || !raw.DATA_PEDIDO_SANKHYA || !raw.hu) return;
+        const os = String(raw.hu).toUpperCase();
+        const t = new Date(raw.DATA_PEDIDO_SANKHYA).getTime();
+        if (out.some((p) => p.os === os && Math.abs(new Date(p.data).getTime() - t) < 15 * 60000)) return;
+        out.push({ os, data: raw.DATA_PEDIDO_SANKHYA, tecnico: SkylineDash.normalizeUserName(raw["Usuário reparo"] || "—") });
+      });
+      return out;
+    }
     const gpAtualizados = new Map(); // aparelho → data do pedido já atualizada no cache
     let rodizioInfo = null;
     async function carregarPedidosRastreio() {
@@ -1801,6 +1842,7 @@
       const itens = r?.itens || [];
       rodizioInfo = r;
       compraRows = eventosDeCompra(itens);
+      pedTecRows = montarPedidosTecnico(itens, rep);
       carregarPrecoRef(); // em segundo plano (só refina a divisão do gasto entre as peças)
       // TODAS as peças pedidas de cada OS (1 linha por peça — os_peca_id do WMS)
       const linhas = SkylineRastreio.pedidosDePeca(itens).map((p) => ({
@@ -1818,11 +1860,13 @@
       }));
       // OS com pedido hoje que o WMS ainda não trouxe (limite de consultas): entra provisoriamente com a
       // peça do relatório de reparo; na próxima consulta é trocada por TODAS as peças dela.
-      const osNoWms = new Set(linhas.map((l) => String(l.id || "").toUpperCase()));
+      // 03/12: por OS e DIA — a OS que já tinha peça de outro dia (ex.: da triagem) e recebeu pedido novo
+      // hoje (retorno do técnico) também entra provisoriamente até o WMS trazer
+      const osNoWms = new Set(linhas.map((l) => `${String(l.id || "").toUpperCase()}|${SkylineDash.toLocalDateStr(l.data_pedido_sankhya)}`));
       rep.forEach((raw) => {
         const dp = raw?.DATA_PEDIDO_SANKHYA;
         const os = String(raw?.hu || "").toUpperCase();
-        if (!dp || !os || osNoWms.has(os) || SkylineDash.toLocalDateStr(dp) !== hoje) return;
+        if (!dp || !os || osNoWms.has(`${os}|${SkylineDash.toLocalDateStr(dp)}`) || SkylineDash.toLocalDateStr(dp) !== hoje) return;
         const peca = raw.peca_requisitada || "—";
         linhas.push({
           id: raw.hu, nr: raw.NR ?? null, serial: raw.serial ?? null, data_pedido_sankhya: dp,
