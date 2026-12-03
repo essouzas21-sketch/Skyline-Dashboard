@@ -11,7 +11,7 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="skyline-version.js?v=3"></script>
   <script src="skyline-dash.js?v=111"></script>
-  <script src="skyline-producao.js?v=104"></script>
+  <script src="skyline-producao.js?v=106"></script>
   <style>
     :root {
       --bg: #ffffff;
@@ -2055,7 +2055,7 @@
         const fimR = relat.get(w.imei)?._workRaw?.["Fim do Reparo"] || w.fim || null;
         const recente = (chegou && SD.toLocalDateStr(chegou) >= DESDE_BANCADAS) || (w.status === "AGUARDANDO_CQE" && fimR && SD.toLocalDateStr(fimR) >= DESDE_BANCADAS);
         if (!(PD.REGRA_PRONTO_ISENTAS || []).includes(n) && !recente) return;
-        if (pz && pz.zeradoEm && !(w.entrada && new Date(w.entrada).getTime() >= new Date(pz.zeradoEm).getTime())) return; // PROD zerada
+        if (pz && pz.zeradoEm && !(pz.manterProntos && w.imei && pz.manterProntos.includes(String(w.imei).trim())) && !(w.entrada && new Date(w.entrada).getTime() >= new Date(pz.zeradoEm).getTime())) return; // PROD zerada
         let d = (w.imei && idx.get(`i:${w.imei}`)) || (w.os && idx.get(`o:${w.os}`));
         if (d) { if (d.prod == null) d.prod = n; d.naBancada = d.prod === n; return; }
         return; // igual ao BI: não inclui aparelho que o BI não está contando

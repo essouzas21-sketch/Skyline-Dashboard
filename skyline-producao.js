@@ -39,7 +39,9 @@ const ProducaoDash = {
   ],
   POSICOES_NOVAS: [
     // 02/12: nova distribuição das bancadas — TODAS as PROD zeradas às 09:45 de 02/12 (o pessoal refaz tudo)
-    { prod: 1, nome: "Gustavo", match: "gustavo mendes|gustavo.mendes", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" }, // gustavo.mendes@gruposkytech.com.br
+    // 03/12 10:15: PROD1 zerada de novo — Pronto só com estes 6 aparelhos + o que for registrado daqui para frente
+    { prod: 1, nome: "Gustavo", match: "gustavo mendes|gustavo.mendes", zeradoEm: "2026-12-03T10:15:00-03:00", desdeAcumulado: "2026-12-03",
+      manterProntos: ["351331725216208", "353907445863458", "356544399021648", "359572903432933", "355317515090503", "354408831757650"] }, // gustavo.mendes@gruposkytech.com.br
     { prod: 2, nome: "Noemi", match: "noemi", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" },
     { prod: 3, nome: null, match: null, zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" },
     { prod: 4, nome: "Fernanda", match: "fernanda", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" },
@@ -408,7 +410,9 @@ const ProducaoDash = {
     cq.itens.forEach((x) => {
       const n = prodDe(x.end);
       if (n == null) return;
-      if (antesDoZero(n, (x.imei && movPorSerial.get(x.imei)) || x.em)) return;
+      const posM = this.POSICOES.find((q) => q.prod === n);
+      const mantidoCqe = !!(posM && posM.manterProntos && x.imei && posM.manterProntos.includes(String(x.imei).trim()));
+      if (!mantidoCqe && antesDoZero(n, (x.imei && movPorSerial.get(x.imei)) || x.em)) return;
       if ((x.imei && ja.has(`i:${x.imei}`)) || (x.os && ja.has(`o:${x.os}`))) return;
       const row = (x.imei && porSerial.get(x.imei)) || null;
       // hora da última transferência (o entrada_em do WMS fica com a 1ª entrada no estoque)
@@ -1360,6 +1364,12 @@ const ProducaoDash = {
       const t = pos && pos.zeradoEm ? new Date(pos.zeradoEm).getTime() : NaN;
       return Number.isFinite(t) ? t : null;
     };
+    // 03/12: aparelhos que ficam no Pronto mesmo com a PROD zerada (manterProntos)
+    const mantido = (n, m) => {
+      const pos = n != null ? this.POSICOES.find((q) => q.prod === n) : null;
+      const lista = (pos && pos.manterProntos) || [];
+      return !!lista.length && [m && m.serial, m && m.imei].some((v) => v != null && lista.includes(String(v).trim()));
+    };
     const depoisDoZero = (n, data) => {
       const z = zeroDaProd(n);
       if (z == null) return true;
@@ -1448,7 +1458,7 @@ const ProducaoDash = {
       const entrouDesdeMarco = desdeMarco(m.created_at) || entradas.some((e) => e.prod === n && desdeMarco(e.data));
       if (!entrouDesdeMarco) return;
       // PROD zerada: só aparelhos bipados para a bancada depois do horário do zero
-      if (zeroDaProd(n) != null && !(depoisDoZero(n, m.created_at) || entradas.some((e) => e.prod === n && depoisDoZero(n, e.data)))) return;
+      if (zeroDaProd(n) != null && !mantido(n, m) && !(depoisDoZero(n, m.created_at) || entradas.some((e) => e.prod === n && depoisDoZero(n, e.data)))) return;
       if (status === "em_execucao" || status === "pausado") return; // conta em Reparo/Pausa
       if (!row && wms === "REPARO_PAUSADO") return;
       // Já passou pelo CQE (aprovado / aguardando NF): não é mais "pronto aguardando CQE"
@@ -1474,6 +1484,7 @@ const ProducaoDash = {
     for (let i = prontos.length - 1; i >= 0; i--) {
       const a = prontos[i];
       if ((this.REGRA_PRONTO_ISENTAS || []).includes(a.prod)) continue; // regra normal (ex.: PROD8 na tela Bancadas)
+      if (mantido(a.prod, a)) continue; // 03/12: mantidos no Pronto da PROD
       const pos = this.POSICOES.find((q) => q.prod === a.prod);
       const zPos = pos && pos.prontoZeradoEm ? new Date(pos.prontoZeradoEm).getTime() : NaN;
       const z = Math.max(Number.isFinite(prontoGeral) ? prontoGeral : -Infinity, Number.isFinite(zPos) ? zPos : -Infinity);
