@@ -58,7 +58,9 @@ const ProducaoDash = {
     { prod: 15, nome: "João Vitor", match: "joao vitor|joao.vitor|joao victor|joao.victor", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" },
     { prod: 16, nome: "Thaís Mazoline", match: "thais mazoline|thais.mazoline|tais mazoline", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" },
     { prod: 17, nome: "Nicolas", match: "nicolas baldiviezo|nicolas.baldiviezo", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" }, // nicolas.baldiviezo@gruposkytech.com.br
-    { prod: 18, nome: "Dalisson", match: "dalisson|dalison", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" }
+    { prod: 18, nome: "Dalisson", match: "dalisson|dalison", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02",
+      // 03/12 16:40: conferido na bancada — nada em reparo/pausa (WMS ainda marca estes como em execução/pausado)
+      ignorarReparo: ["OS011237", "OS011783", "OS013146", "OS013881"] }
   ],
 
   /** "PROD 7 — Karol" (ou "PROD 13 — Sem técnico definido"). */
@@ -1446,7 +1448,9 @@ const ProducaoDash = {
       const prodAtual = this.prodDoEndereco(m.endereco) ?? this.prodProntoDoEndereco(m.endereco);
       ultEntrada.forEach((e) => {
         const terminou = (fimReparo && fimReparo.getTime() >= new Date(e.data).getTime()) || ["AGUARDANDO_CQE", "APROVACAO_PENDENTE_NF", "FINALIZADA"].includes(wms);
-        if (terminou && prodAtual !== e.prod) return; // terminou e já foi para o CQE: fora do Receb. Dia
+        // 03/12: saiu da bancada (CQE, Gestão de Peças, outra PROD…) → fora do Receb. Dia
+        if (prodAtual !== e.prod) return;
+        void terminou;
         recebidosDia.push({ ...m, prod: e.prod, created_at: e.data, _row: row, user: `PROD ${e.prod}` });
       });
 
@@ -1494,12 +1498,6 @@ const ProducaoDash = {
       const noPronto = this.prodProntoDoEndereco(a.endereco) === a.prod;
       if (!(noPronto && Number.isFinite(mov) && mov >= z)) prontos.splice(i, 1);
     }
-    // 03/12: o que o Orlando (CQE/gestão) finalizou ou bipou para o PRONTO não conta no Pronto do técnico
-    const ehOrlando = (u) => /(^|[^a-z])orlando([^a-z]|$)|orlando\.pereira/.test(String(u || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
-    for (let i = prontos.length - 1; i >= 0; i--) {
-      const a = prontos[i];
-      if (ehOrlando(a?.raw?.usuario) || ehOrlando(a?._row?._workRaw?.["Usuario final"])) prontos.splice(i, 1);
-    }
     // 03/12: aparelho PAUSADO no nome de outro técnico (ex.: pausado pelo Jorge e levado para a PROD18)
     // não conta no Receb. Dia / Acumulado da bancada onde está — continua na Pausa de quem pausou
     const pausadoDeOutro = (a) => {
@@ -1520,9 +1518,14 @@ const ProducaoDash = {
       if (fim) return SkylineDash.toLocalDateStr(fim.toISOString());
       return a?.created_at ? SkylineDash.toLocalDateStr(a.created_at) : null;
     };
+    // 03/12: também conta o que for BIPADO para o "PROD n PRONTO" no dia (mesmo finalizado antes)
+    const bipouProntoNoDia = (a) => this.prodProntoDoEndereco(a?.endereco) === a?.prod && !!a?.created_at && noPeriodo(SkylineDash.toLocalDateStr(a.created_at));
     for (let i = prontos.length - 1; i >= 0; i--) {
-      if (!noPeriodo(diaFim(prontos[i]))) prontos.splice(i, 1);
+      if (!noPeriodo(diaFim(prontos[i])) && !bipouProntoNoDia(prontos[i])) prontos.splice(i, 1);
     }
+    // 03/12: OS marcadas na PROD como "não está em reparo/pausa" (conferência física) saem de Reparo/Pausa
+    const ignorar = new Set(this.POSICOES.flatMap((q) => q.ignorarReparo || []).map((x) => String(x).toUpperCase()));
+    if (ignorar.size) reparo = reparo.filter((r) => !ignorar.has(String(r?._workRaw?.hu || r?.id || "").toUpperCase()));
     return { reparo, recebidos, recebidosNovos, recebidosDia, prontos, prontosTodos, outraOperacao };
   },
 
