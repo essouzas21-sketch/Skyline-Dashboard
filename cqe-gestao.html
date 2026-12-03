@@ -1319,9 +1319,16 @@
       return Math.max(0, tb - ta);
     }
 
+    /** 03/12: tudo que o Orlando fizer no CQE (reprovar/aprovar) não conta no dash do CQE. */
+    function reprovIgnoradaCqe(raw, decisao) {
+      const q = String(raw["Usuario qualidade"] || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      return /(^|[^a-z])orlando([^a-z]|$)|orlando\.pereira/.test(q);
+    }
+
     function mapRow(raw) {
       const decisao = normalizeDecisao(raw.decisao);
       if (!decisao) return null;
+      if (reprovIgnoradaCqe(raw, decisao)) return null;
       const motivoRaw = String(raw.motivo_reprovacao || "").trim() || "Sem motivo informado";
       const motivoInfo = SkylineDash.normalizeCqeMotivoReprovacao(motivoRaw);
       const motivo = motivoInfo.label;

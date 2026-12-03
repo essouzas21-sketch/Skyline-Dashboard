@@ -118,6 +118,8 @@ const ConsolidadoDash = {
     if (v.includes("reprov")) decisao = "reprovado";
     else if (v.includes("aprov")) decisao = "aprovado";
     if (!decisao) return null;
+    // 03/12: nada que o Orlando fizer no CQE conta
+    if (/(^|[^a-z])orlando([^a-z]|$)|orlando\.pereira/.test(String(raw["Usuario qualidade"] || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""))) return null;
     return {
       id: raw.id ?? null,
       data_qualidade: SkylineDash.resolveCqeQualidadeDate(raw, decisao),

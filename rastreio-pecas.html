@@ -114,7 +114,7 @@
   <section class="card">
     <h2><span>Peças</span><small id="lblTotal"></small></h2>
     <div class="filtros">
-      <label class="f-busca">Buscar (OS, IMEI, código ou nome da peça)<input id="fBusca" placeholder="ex.: OS010443, 3553…, BAT2712, TELA S21" /></label>
+      <label class="f-busca">Buscar (OS, IMEI, peça ou nº do pedido Sankhya)<input id="fBusca" placeholder="ex.: 785509, 789567, PEDD08273, OS011361, BAT2712" /></label>
       <label class="f-sel">Localização do aparelho<select id="fLocal"><option value="">Todas</option></select></label>
       <label class="f-sel">Status da peça<select id="fStatus"><option value="">Todos</option></select></label>
       <label class="f-data">Pedido de<input type="date" id="fDe" /></label>
@@ -171,6 +171,25 @@
       can: { txt: "Cancelada", cls: "p-can", ordem: 6, pend: null },
       prov: { txt: "Carregando do WMS…", cls: "p-nao", ordem: 0, pend: null }
     };
+    /** 02/12: todos os valores de um objeto (detalhe do evento, linha do relatório) — para achar pelo nº do pedido Sankhya. */
+    function valoresDe(o, prof = 0) {
+      if (o == null || prof > 3) return [];
+      if (typeof o !== "object") return [String(o)];
+      return Object.values(o).flatMap((v) => valoresDe(v, prof + 1));
+    }
+    /** nº de pedido / nota do Sankhya que aparecer nos detalhes (chaves com pedido, nunota, nota, nf). */
+    function pedidosSankhya(lista) {
+      const out = new Set();
+      lista.forEach((o) => {
+        if (!o || typeof o !== "object") return;
+        Object.entries(o).forEach(([k, v]) => {
+          if (v == null || typeof v === "object" || v === "") return;
+          if (/pedido|nunota|nota|^nf|sankhya/i.test(k) && !/data|status|^dt|_em$/i.test(k)) out.add(String(v).trim());
+        });
+      });
+      return [...out].filter(Boolean);
+    }
+
     /** Peça do relatório de reparo (1 por OS) enquanto o bloco dessa OS não chegou do WMS. */
     function pecaProvisoria(raw) {
       const dp = raw.DATA_PEDIDO_SANKHYA;
@@ -181,7 +200,8 @@
         locPeca: "Aguardando o WMS", locAp: "—", st: "prov", ordem: 0, solTxt: "Solicitada", recTxt: "?", casTxt: "?",
         dSol: dp, dAce: null, dRec: null, dCas: null, dApl: null, dCan: null,
         quemSol: raw.Nome_solicitante_peca || "", quemRec: "", quemCas: "", espera: -1, provisoria: true,
-        busca: fold([raw.hu, raw.serial, peca, raw.descricao].join(" "))
+        pedSk: pedidosSankhya([raw]),
+        busca: fold([raw.hu, raw.serial, peca, raw.descricao, ...valoresDe(raw)].join(" "))
       };
     }
 
@@ -203,6 +223,7 @@
         if (x.imei) mapa.set(String(x.imei), x);
         if (!gp.length) return;
         const envios = gp.filter((e) => e.evento === "ENVIAR_PEDIDO_SKYTECH").map((e) => e.data);
+        const detEnvios = gp.filter((e) => e.evento === "ENVIAR_PEDIDO_SKYTECH").map((e) => e.detalhe || {});
         const porPeca = new Map();
         gp.forEach((e) => {
           const d = e.detalhe || {};
@@ -251,7 +272,10 @@
             dSol, dAce: ace ? ace.data : null, dRec: rec ? rec.data : null, dCas: cas ? cas.data : null, dApl: apl ? apl.data : null, dCan: can ? can.data : null,
             quemSol: sol ? sol.usuario : "", quemRec: rec ? rec.usuario : "", quemCas: cas ? cas.usuario : "",
             espera: desdeEspera ? Date.now() - new Date(desdeEspera).getTime() : -1,
-            busca: fold([x.os, x.imei, p.sku, p.peca, x.produto, x.modelo].join(" "))
+            nunota: x.nf_skyline_nunota != null && x.nf_skyline_nunota !== "" ? String(x.nf_skyline_nunota) : "",
+            nunotaSt: x.nf_skyline_status || "",
+            pedSk: [...new Set([...pedidosSankhya([...p.ev.map((e) => e.detalhe), ...detEnvios]), ...(x.nf_skyline_nunota ? [String(x.nf_skyline_nunota)] : [])])],
+            busca: fold([x.os, x.imei, p.sku, p.peca, x.produto, x.modelo, x.nf_skyline_nunota || "", x.nf || "", ...p.ev.flatMap((e) => valoresDe(e.detalhe)), ...detEnvios.flatMap((d) => valoresDe(d))].join(" "))
           });
         });
       });
@@ -336,15 +360,15 @@
       if (mostrando < BLOCO_LINHAS) mostrando = BLOCO_LINHAS;
       const mostra = lista.slice(0, mostrando);
       setTxt("notaLimite", lista.length > mostra.length ? `Mostrando ${mostra.length} de ${lista.length} — role a tabela para ver as próximas (ou exporte o CSV com todas).` : "");
-      document.getElementById("tbody").innerHTML = mostra.length ? mostra.map(linhaHtml).join("") : `<tr><td colspan="10" class="vazio">Nenhuma peça com esses filtros.</td></tr>`;
+      document.getElementById("tbody").innerHTML = mostra.length ? mostra.map(linhaHtml).join("") : `<tr><td colspan="10" class="vazio">Nenhuma peça com esses filtros.${/^\s*\d{5,}\s*$/.test(document.getElementById("fBusca").value) ? " Se for nº de pedido do Sankhya e não achou, busque pela OS da etiqueta (ex.: OS011361) — o WMS pode não trazer esse nº nessa peça." : ""}</td></tr>`;
     }
     function linhaHtml(p) {
       const s = ST[p.st];
       const atraso = (s.pend === "rec" && p.espera > 3 * 86400000) || (s.pend === "cas" && p.espera > 86400000);
       return `<tr>
-          <td class="mono"><a class="os" data-os="${esc(p.os || p.imei)}">${esc(p.os || "—")}</a></td>
+          <td class="mono"><a class="os" data-os="${esc(p.os || p.imei)}">${esc(p.os || "—")}</a>${p.nunota ? `<span class="s">NUNOTA ${esc(p.nunota)}${p.nunotaSt ? " · " + esc(String(p.nunotaSt).toLowerCase()) : ""}</span>` : ""}</td>
           <td><span class="mono">${esc(p.imei)}</span><span class="s">${esc(p.modelo)}</span></td>
-          <td><b class="mono">${esc(p.sku || "—")}</b><span class="s">${esc(p.peca)}</span></td>
+          <td><b class="mono">${esc(p.sku || "—")}</b><span class="s">${esc(p.peca)}</span>${p.pedSk && p.pedSk.length ? `<span class="s">Pedido Sankhya: <b class="mono">${esc(p.pedSk.join(", "))}</b></span>` : ""}</td>
           <td>${esc(p.locPeca)}</td>
           <td>${esc(p.locAp)}<span class="s">${esc(p.statusAp)}</span></td>
           <td><span class="pill ${s.cls}">${esc(s.txt)}</span><span class="s">Pedido: ${esc(p.solTxt)} · Receb.: ${esc(p.recTxt)} · Casam.: ${esc(p.casTxt)}</span></td>
@@ -373,6 +397,7 @@
       const pend = linhas.filter((p) => ST[p.st].pend);
       return `<div class="ap">
           <div><span>OS</span><b>${esc(x.os || "—")}</b></div>
+          <div><span>NUNOTA (nf_skyline)</span><b>${esc(x.nf_skyline_nunota != null && x.nf_skyline_nunota !== "" ? String(x.nf_skyline_nunota) + (x.nf_skyline_status ? " · " + String(x.nf_skyline_status).toLowerCase() : "") : "— (WMS não informou)")}</b></div>
           <div class="imei"><span>IMEI</span><b>${esc(x.imei || "—")}</b></div>
           <div><span>Aparelho</span><b>${esc(x.produto || [x.marca, x.modelo].filter(Boolean).join(" "))}</b></div>
           <div><span>Onde está</span><b>${esc(localAparelho(x))}</b></div>
@@ -454,9 +479,9 @@
     // ── CSV (todas as linhas filtradas) ──
     document.getElementById("btnCsv").addEventListener("click", () => {
       const lista = filtrar();
-      const cab = ["OS", "IMEI", "Modelo", "Código peça", "Peça", "Origem", "Onde está a peça", "Onde está o aparelho", "Status da peça", "Status pedido", "Status recebimento", "Status casamento", "Solicitada em", "Solicitada por", "Recebida em", "Recebida por", "Casada em", "Aplicada em", "Cancelada em", "Espera"];
+      const cab = ["OS", "NUNOTA (nf_skyline)", "IMEI", "Modelo", "Código peça", "Peça", "Origem", "Onde está a peça", "Onde está o aparelho", "Status da peça", "Status pedido", "Status recebimento", "Status casamento", "Solicitada em", "Solicitada por", "Recebida em", "Recebida por", "Casada em", "Aplicada em", "Cancelada em", "Espera"];
       const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-      const linhas = lista.map((p) => [p.os, p.imei, p.modelo, p.sku, p.peca, p.origem, p.locPeca, p.locAp, ST[p.st].txt, p.solTxt, p.recTxt, p.casTxt, fmt(p.dSol), p.quemSol, fmt(p.dRec), p.quemRec, fmt(p.dCas), fmt(p.dApl), fmt(p.dCan), esperaTxt(p.espera)].map(q).join(";"));
+      const linhas = lista.map((p) => [p.os, p.nunota || "", p.imei, p.modelo, p.sku, p.peca, p.origem, p.locPeca, p.locAp, ST[p.st].txt, p.solTxt, p.recTxt, p.casTxt, fmt(p.dSol), p.quemSol, fmt(p.dRec), p.quemRec, fmt(p.dCas), fmt(p.dApl), fmt(p.dCan), esperaTxt(p.espera)].map(q).join(";"));
       const blob = new Blob(["﻿" + [cab.map(q).join(";"), ...linhas].join("\r\n")], { type: "text/csv;charset=utf-8" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
