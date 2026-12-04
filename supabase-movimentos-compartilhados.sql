@@ -42,5 +42,6 @@ create policy "mov_update" on public.skyline_movimentos for update to authentica
 drop policy if exists "sync_update" on public.skyline_sync;
 create policy "sync_update" on public.skyline_sync for update to authenticated using (true) with check (true);
 
--- limpeza: apaga movimentações com mais de 10 dias (rode de vez em quando, opcional)
--- delete from public.skyline_movimentos where data < now() - interval '10 days';
+-- limpeza automática: as próprias telas apagam (1x por hora) movimentações com mais de 10 dias
+drop policy if exists "mov_delete" on public.skyline_movimentos;
+create policy "mov_delete" on public.skyline_movimentos for delete to authenticated using (data < now() - interval '10 days');

@@ -974,6 +974,8 @@ const ProducaoDash = {
    */
   _movSbOk: null,
   _movSbVisto: null, // maior inserido_em já lido
+  _movSbMaxId: null, // maior id já gravado (a TV que busca no WMS só grava os novos)
+  _movSbLimpo: 0,
   _sbCli: null,
   async _sb() {
     if (this._sbCli) return this._sbCli;
@@ -1022,9 +1024,21 @@ const ProducaoDash = {
           destino: m.destino?.endereco ?? null,
           destino_tipo: m.destino?.tipo ?? null
         }));
-        for (let i = 0; i < linhas.length; i += 1000) {
-          const up = await sb.from("skyline_movimentos").upsert(linhas.slice(i, i + 1000), { onConflict: "id", ignoreDuplicates: true });
+        // grava só as movimentações NOVAS (id maior que o último gravado) — poucas linhas por minuto
+        if (this._movSbMaxId == null) {
+          const mx = await sb.from("skyline_movimentos").select("id").order("id", { ascending: false }).limit(1);
+          this._movSbMaxId = mx.data && mx.data[0] ? Number(mx.data[0].id) : 0;
+        }
+        const novasLinhas = linhas.filter((l) => Number(l.id) > this._movSbMaxId);
+        for (let i = 0; i < novasLinhas.length; i += 1000) {
+          const up = await sb.from("skyline_movimentos").upsert(novasLinhas.slice(i, i + 1000), { onConflict: "id", ignoreDuplicates: true });
           if (up.error) throw up.error;
+        }
+        novasLinhas.forEach((l) => { if (Number(l.id) > this._movSbMaxId) this._movSbMaxId = Number(l.id); });
+        // limpeza automática (1x por hora): apaga movimentações com mais de 10 dias — a tabela fica pequena (plano grátis)
+        if (!this._movSbLimpo || Date.now() - this._movSbLimpo > 3600000) {
+          this._movSbLimpo = Date.now();
+          sb.from("skyline_movimentos").delete().lt("data", new Date(Date.now() - 10 * 86400000).toISOString()).then(() => {}, () => {});
         }
       } catch (err) {
         // WMS recusou (limite): libera a vez para outra TV tentar logo
