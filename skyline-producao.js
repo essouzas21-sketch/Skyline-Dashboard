@@ -1561,9 +1561,9 @@ const ProducaoDash = {
       const prodAtual = this.prodDoEndereco(m.endereco) ?? this.prodProntoDoEndereco(m.endereco);
       ultEntrada.forEach((e) => {
         const terminou = (fimReparo && fimReparo.getTime() >= new Date(e.data).getTime()) || ["AGUARDANDO_CQE", "APROVACAO_PENDENTE_NF", "FINALIZADA"].includes(wms);
-        // 03/12: saiu da bancada (CQE, Gestão de Peças, outra PROD…) → fora do Receb. Dia
-        if (prodAtual !== e.prod) return;
-        void terminou;
+        // 04/12: Receb. Dia = exatamente o que o WMS mostra como transferido para a PROD n no dia
+        // (sem descontar o que já saiu da bancada)
+        void terminou; void prodAtual;
         recebidosDia.push({ ...m, prod: e.prod, created_at: e.data, _row: row, user: `PROD ${e.prod}` });
       });
 
@@ -1620,7 +1620,7 @@ const ProducaoDash = {
       const quem = raw["Usuário reparo"] || raw["Usuario inicio"] || "";
       return !!(pos && pos.match && quem && !this.matchesUserFilter(SkylineDash.normalizeUserName(quem), [pos.match]));
     };
-    [recebidosDia, recebidos, recebidosNovos].forEach((l) => {
+    [recebidos, recebidosNovos].forEach((l) => { // 04/12: Receb. Dia não desconta nada (igual ao WMS)
       for (let i = l.length - 1; i >= 0; i--) if (pausadoDeOutro(l[i])) l.splice(i, 1);
     });
     // 04/12 (só PROD13/14/15 — Produção 5): Acumulado não conta aparelho que ainda está aguardando triagem
