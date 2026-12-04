@@ -58,7 +58,8 @@ const ProducaoDash = {
     { prod: 15, nome: "João Vitor", match: "joao vitor|joao.vitor|joao victor|joao.victor", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02", acumuladoSoReparo: true },
     { prod: 16, nome: "Thaís Mazoline", match: "thais mazoline|thais.mazoline|tais mazoline", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" },
     { prod: 17, nome: "Nicolas", match: "nicolas baldiviezo|nicolas.baldiviezo", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" }, // nicolas.baldiviezo@gruposkytech.com.br
-    { prod: 18, nome: "Dalisson", match: "dalisson|dalison", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02",
+    // 04/12 08:45: PROD18 zerada (tudo recomeça a contar a partir daqui)
+    { prod: 18, nome: "Dalisson", match: "dalisson|dalison", zeradoEm: "2026-12-04T08:45:00-03:00", desdeAcumulado: "2026-12-04",
       // 03/12 16:40: conferido na bancada — nada em reparo/pausa (WMS ainda marca estes como em execução/pausado)
       ignorarReparo: ["OS011237", "OS011783", "OS013146", "OS013881"] }
   ],
