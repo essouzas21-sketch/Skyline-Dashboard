@@ -1593,6 +1593,24 @@ const ProducaoDash = {
       if (noPeriodo(SkylineDash.toLocalDateStr(m.created_at))) recebidosNovos.push(item);
       else if (desdeNaProd(n, m.created_at) || entradas.some((e) => e.prod === n && desdeNaProd(n, e.data))) recebidos.push(item);
     });
+    // 04/12: RECEB. DIA direto das movimentações do WMS do dia — TODA transferência para "PROD n" no
+    // período (1 por aparelho e PROD), igual ao relatório de movimentações do WMS. Não depende do
+    // último endereço do aparelho (quem foi para a PROD e depois para o PRONTO continua contando).
+    {
+      const hojeMov = SkylineDash.todayISO();
+      const deMov = SkylineDash._isoAddDays(hojeMov, -(this.MOV_JANELA_DIAS - 1));
+      const todosMov = this.movimentosEnderecoPeriodo(deMov, hojeMov, onReady, true) || [];
+      const porChave = new Map();
+      todosMov
+        .filter((m) => m && m.prod != null && m.created_at && noPeriodo(SkylineDash.toLocalDateStr(m.created_at)) && desdeMarco(m.created_at) && depoisDoZero(m.prod, m.created_at))
+        .sort((x, y) => String(x.created_at).localeCompare(String(y.created_at)))
+        .forEach((m) => porChave.set(`${m.prod}|${m.serial || m.hu}`, m));
+      recebidosDia.length = 0;
+      porChave.forEach((m) => {
+        const row = (m.serial && porSerial.get(m.serial)) || null;
+        recebidosDia.push({ ...m, _row: row, user: `PROD ${m.prod}` });
+      });
+    }
     this._confirmarProntosWms(onReady, prontos, [recebidos, recebidosNovos], porSerial, hojeISO);
     this._aplicarPausaFisica(allRows, reparo, [recebidos, recebidosNovos, prontos]);
     // PRONTO: só conta o que foi TRANSFERIDO para a bancada/pronto a partir de PRONTO_DESDE (todas as PROD)
