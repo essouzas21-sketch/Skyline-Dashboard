@@ -1069,7 +1069,11 @@ const ProducaoDash = {
     const maxIni = SkylineDash._isoAddDays ? SkylineDash._isoAddDays(end, -(this.MOV_MAX_DIAS - 1)) : start;
     if (de < maxIni) de = maxIni;
     // 01/12 (limite do WMS): não busca antes do Acumulado (menos páginas na 1ª carga da TV)
-    const piso = this.ACUMULADO_DESDE && SkylineDash._isoAddDays ? SkylineDash._isoAddDays(this.ACUMULADO_DESDE, -2) : null;
+    // 04/12: todas as PROD foram zeradas a partir de 02/12 — a 1ª carga da TV só precisa de 2 dias antes do
+    // zero mais antigo (antes baixava desde 14/11: muitas páginas e as TVs nunca terminavam por causa do limite do WMS)
+    const desdes = this.POSICOES.map((p) => p.desdeAcumulado).filter(Boolean).sort();
+    const baseAcum = desdes.length ? desdes[0] : this.ACUMULADO_DESDE;
+    const piso = baseAcum && SkylineDash._isoAddDays ? SkylineDash._isoAddDays(baseAcum, -2) : null;
     if (piso && de < piso) de = piso;
     // Carga incremental (alivia a API do WMS): a 1ª busca traz a janela toda; as próximas
     // (por até 3 h) trazem só ontem+hoje e juntam pelo id da movimentação.
@@ -1078,7 +1082,7 @@ const ProducaoDash = {
       try {
         const salvo = await SkylineDash._idbGetFetch("mov_raw|v1");
         const d = salvo && salvo.data;
-        if (d && Array.isArray(d.itens) && Date.now() - (d.full || 0) < 5 * 86400 * 1000) {
+        if (d && Array.isArray(d.itens) && Date.now() - (d.full || 0) < 30 * 86400 * 1000) {
           const porId = new Map();
           d.itens.forEach((m) => porId.set(m && m.id != null ? `id:${m.id}` : JSON.stringify(m), m));
           this._movRaw = { de: d.de, full: d.full, porId, ateDia: d.ateDia || null };
@@ -1086,7 +1090,9 @@ const ProducaoDash = {
       } catch (_) { /* sem cache */ }
     }
     const base = this._movRaw;
-    const incremental = !!(base && base.de <= de && Date.now() - base.full < 5 * 86400 * 1000);
+    // 04/12: a base guardada continua valendo enquanto for atualizada (cada carga incremental renova "full");
+    // antes ela vencia em 5 dias e TODAS as TVs voltavam a baixar tudo ao mesmo tempo e travavam no limite do WMS
+    const incremental = !!(base && base.de <= de && Date.now() - base.full < 30 * 86400 * 1000);
     // Sem nada guardado: espera alguns segundos aleatórios (as TVs não batem todas juntas na API)
     if (!incremental && !this._movJitterFeito) {
       this._movJitterFeito = true;
@@ -1104,6 +1110,7 @@ const ProducaoDash = {
           const idDe = (m) => (m && m.id != null ? `id:${m.id}` : JSON.stringify(m));
           novos.forEach((m) => base.porId.set(idDe(m), m));
           base.ateDia = end;
+          base.full = Date.now();
           const itensSb = [...base.porId.values()];
           if (SkylineDash._idbSetFetch) {
             SkylineDash._idbSetFetch("mov_raw|v1", { de: base.de, full: base.full, ateDia: base.ateDia, itens: itensSb }, Date.now()).catch(() => {});
@@ -1156,6 +1163,7 @@ const ProducaoDash = {
       if (incremental) {
         linhas.forEach((m) => base.porId.set(idDe(m), m));
         base.ateDia = end;
+        base.full = Date.now(); // 04/12: renova a validade da base
       } else {
         const porId = new Map();
         linhas.forEach((m) => porId.set(idDe(m), m));
@@ -1266,7 +1274,7 @@ const ProducaoDash = {
       this._movIdbLido = true;
       SkylineDash._idbGetFetch("mov_raw|v1").then((salvo) => {
         const d = salvo && salvo.data;
-        if (!d || !Array.isArray(d.itens) || Date.now() - (d.full || 0) > 5 * 86400 * 1000) return; // 02/12: abre já com os últimos endereços guardados (a carga nova chega em seguida)
+        if (!d || !Array.isArray(d.itens) || Date.now() - (d.full || 0) > 30 * 86400 * 1000) return; // 02/12: abre já com os últimos endereços guardados (a carga nova chega em seguida)
         const atual = this._movCache[k];
         if (atual && atual.data) return;
         this._movCache[k] = { at: atual?.at || 0, data: this.loadMovimentosEndereco(d.itens, todos), loading: !!atual?.loading };
