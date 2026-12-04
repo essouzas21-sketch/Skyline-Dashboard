@@ -1446,6 +1446,40 @@
       try {
         const faltam = () => (lastRawPayload || []).filter((raw) => raw?.["Data Triagem"] && !raw["Usuário triagem"] && triagemFinalizada(raw));
         if (!faltam().length) return;
+        // 04/12: 1º pelas MOVIMENTAÇÕES do dia (rápido): quem tirou o aparelho do endereço de TRIAGEM
+        // depois de triar é quem fez a triagem. Só o que não saiu da triagem vai para o rastreio (lento).
+        try {
+          const dias = [...new Set(faltam().map((raw) => SkylineDash.toLocalDateStr(raw["Data Triagem"])).filter(Boolean))].sort();
+          if (dias.length) {
+            const key = window.SKYLINE_MOVIMENTACAO_API_KEY;
+            const de = dias[0], ate = dias[dias.length - 1];
+            const qs = new URLSearchParams({ de, ate, limite: "5000", offset: "0" });
+            const res = await fetch(`https://skywms-api-265182881354.southamerica-east1.run.app/functions/v1/api-movimentacao-enderecos?${qs}`, { cache: "no-store", headers: key ? { "x-api-key": key } : {} });
+            if (res.ok) {
+              const j = await res.json();
+              const movs = (Array.isArray(j) ? j : (j.itens || [])).sort((x, y) => String(x.data).localeCompare(String(y.data)));
+              const saida = new Map(); // OS → quem tirou da triagem (último)
+              movs.forEach((m) => {
+                if (/TRIAGEM/i.test(String(m?.origem?.endereco || "")) && !/TRIAGEM/i.test(String(m?.destino?.endereco || "")) && m.usuario) {
+                  saida.set(String(m.os || "").toUpperCase(), { u: m.usuario, t: m.data });
+                }
+              });
+              let achouMov = 0;
+              faltam().forEach((raw) => {
+                const os = String(raw.hu ?? "").trim().toUpperCase();
+                const s = saida.get(os);
+                if (s && String(s.t) >= String(raw["Data Triagem"])) {
+                  raw["Usuário triagem"] = s.u;
+                  const k = chaveTri(raw);
+                  if (k) triCache[k] = { u: s.u, t: String(raw["Data Triagem"]), em: Date.now() };
+                  achouMov++;
+                }
+              });
+              if (achouMov) { salvarTriCache(); redesenharTriagem(); }
+            }
+          }
+        } catch (_) { /* segue pelo rastreio */ }
+        if (!faltam().length) return;
         let r = null;
         // busca dirigida: só as páginas onde estão as OS que faltam (1 ou 2 consultas)
         try { r = await SkylineRastreio.buscarPorOs(faltam().map((raw) => raw.hu), { max: 2 }); } catch (_) { r = null; }
