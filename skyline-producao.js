@@ -966,6 +966,86 @@ const ProducaoDash = {
   },
 
   /** Busca (GET, paginado por limite/offset) as movimentações de start a end. null = indisponível. */
+  /**
+   * 04/12: relé das movimentações pelo Supabase do painel (tabelas skyline_movimentos + skyline_sync).
+   * - A cada minuto, a 1ª TV que "pegar a vez" (skyline_sync.at com mais de 55 s) busca no WMS (1 consulta)
+   *   e grava as movimentações; as demais só leem as linhas novas (inserido_em > última lida).
+   * - Tabela não criada / sem acesso → _movSbOk = false e volta ao modo antigo (cada TV no WMS, a cada ~4 min).
+   */
+  _movSbOk: null,
+  _movSbVisto: null, // maior inserido_em já lido
+  _sbCli: null,
+  async _sb() {
+    if (this._sbCli) return this._sbCli;
+    for (let i = 0; i < 40 && !(window.supabase && window.supabase.createClient); i++) await new Promise((r) => setTimeout(r, 250));
+    if (!(window.supabase && window.supabase.createClient)) throw new Error("Supabase não carregou");
+    const c = typeof SkylineSupabase !== "undefined" ? SkylineSupabase : {
+      url: "https://yyrqusptzsphpbooepan.supabase.co",
+      anonKey: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inl5cnF1c3B0enNwaHBib29lcGFuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc1NDQ3NTIsImV4cCI6MjEwMzEyMDc1Mn0.zIV084Iy2YQe5WR6Dex1RbX_MjTMIQPY-p1l0xFHDW8"
+    };
+    this._sbCli = window.supabase.createClient(c.url, c.anonKey, { auth: { persistSession: true, autoRefreshToken: true } });
+    return this._sbCli;
+  },
+  async _movBuscarWms(de, ate, key) {
+    const itens = [];
+    for (let pag = 0; pag < 6; pag++) {
+      const qs = new URLSearchParams({ de, ate, limite: String(this.MOV_LIMITE), offset: String(pag * this.MOV_LIMITE) });
+      const res = await fetch(`${this.API_MOV_ENDERECOS}?${qs}`, { cache: "no-store", headers: { "x-api-key": key } });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      const page = Array.isArray(json) ? json : SkylineDash.normalizeRows(json);
+      itens.push(...page);
+      if (page.length < this.MOV_LIMITE) break;
+    }
+    return itens;
+  },
+  async _movViaSupabase(de, ate, key) {
+    const sb = await this._sb();
+    const tabelaFalta = (e) => /does not exist|schema cache|PGRST205|42P01|permission denied/i.test(String(e?.message || e?.code || e));
+    // 1) tenta pegar a vez de buscar no WMS (só 1 TV por minuto)
+    const limite = new Date(Date.now() - 55000).toISOString();
+    const agoraIso = new Date().toISOString();
+    const claim = await sb.from("skyline_sync").update({ at: agoraIso }).eq("chave", "mov").lt("at", limite).select("chave");
+    if (claim.error) { if (tabelaFalta(claim.error)) this._movSbOk = false; throw claim.error; }
+    this._movSbOk = true;
+    if (claim.data && claim.data.length) {
+      try {
+        const wms = await this._movBuscarWms(de, ate, key);
+        const linhas = wms.filter((m) => m && m.id != null).map((m) => ({
+          id: m.id,
+          data: m.data || m.created_at || null,
+          imei: m.imei != null ? String(m.imei) : null,
+          os: m.os || null,
+          usuario: m.usuario || null,
+          tipo: m.tipo || null,
+          origem: m.origem?.endereco ?? null,
+          destino: m.destino?.endereco ?? null,
+          destino_tipo: m.destino?.tipo ?? null
+        }));
+        for (let i = 0; i < linhas.length; i += 1000) {
+          const up = await sb.from("skyline_movimentos").upsert(linhas.slice(i, i + 1000), { onConflict: "id", ignoreDuplicates: true });
+          if (up.error) throw up.error;
+        }
+      } catch (err) {
+        // WMS recusou (limite): libera a vez para outra TV tentar logo
+        await sb.from("skyline_sync").update({ at: limite }).eq("chave", "mov");
+        console.warn("[Produção] relé: WMS indisponível agora:", err?.message || err);
+      }
+    }
+    // 2) lê só o que entrou desde a última leitura (1ª vez: a janela de/ate inteira)
+    let q = sb.from("skyline_movimentos").select("id,data,imei,os,usuario,tipo,origem,destino,destino_tipo,inserido_em").order("inserido_em", { ascending: true }).limit(10000);
+    q = this._movSbVisto ? q.gt("inserido_em", this._movSbVisto) : q.gte("data", `${de}T00:00:00-03:00`);
+    const { data, error } = await q;
+    if (error) { if (tabelaFalta(error)) this._movSbOk = false; throw error; }
+    // sem nada gravado ainda e ninguém sincronizou: deixa o modo antigo cuidar
+    if (!this._movSbVisto && !(data || []).length) return null;
+    (data || []).forEach((r) => { if (!this._movSbVisto || r.inserido_em > this._movSbVisto) this._movSbVisto = r.inserido_em; });
+    return (data || []).map((r) => ({
+      id: r.id, data: r.data, imei: r.imei, os: r.os, usuario: r.usuario, tipo: r.tipo,
+      origem: { endereco: r.origem }, destino: { endereco: r.destino, tipo: r.destino_tipo }
+    }));
+  },
+
   async fetchMovimentosEndereco(start, end, todos = false) {
     if (SkylineDash.useHomologData && SkylineDash.useHomologData()) return null;
     const key = await this._movApiKey();
@@ -1000,6 +1080,25 @@ const ProducaoDash = {
     // incremental: desde o último dia já buscado (TV que ficou desligada não perde dias), no mínimo ontem
     const ontemIso = SkylineDash._isoAddDays(end, -1);
     const deBusca = incremental ? ((base.ateDia && base.ateDia < ontemIso) ? base.ateDia : ontemIso) : de;
+    // 04/12: movimentações COMPARTILHADAS pelo Supabase — 1 TV busca no WMS por minuto e grava;
+    // as outras só leem o que é novo (sem gastar o limite de 2 consultas/min do WMS).
+    if (incremental && this._movSbOk !== false) {
+      try {
+        const novos = await this._movViaSupabase(deBusca, end, key);
+        if (Array.isArray(novos)) {
+          const idDe = (m) => (m && m.id != null ? `id:${m.id}` : JSON.stringify(m));
+          novos.forEach((m) => base.porId.set(idDe(m), m));
+          base.ateDia = end;
+          const itensSb = [...base.porId.values()];
+          if (SkylineDash._idbSetFetch) {
+            SkylineDash._idbSetFetch("mov_raw|v1", { de: base.de, full: base.full, ateDia: base.ateDia, itens: itensSb }, Date.now()).catch(() => {});
+          }
+          return this.loadMovimentosEndereco(itensSb, todos);
+        }
+      } catch (err) {
+        console.warn("[Produção] movimentações compartilhadas indisponíveis:", err?.message || err);
+      }
+    }
     const linhas = [];
     try {
       for (let pag = 0; pag < this.MOV_MAX_PAGINAS; pag++) {
@@ -1145,7 +1244,7 @@ const ProducaoDash = {
   movimentosEnderecoPeriodo(start, end, onReady, todos = false) {
     const k = `${start}|${end}|${todos ? "todos" : "prod"}`;
     const c = this._movCache[k];
-    const fresco = c && Date.now() - c.at < this.MOV_CACHE_MS;
+    const fresco = c && Date.now() - c.at < (this._movSbOk ? 60000 : this.MOV_CACHE_MS); // 04/12: relé ok → 1 em 1 min
     // Abriu a tela e ainda não tem endereços: mostra na hora os que ficaram guardados na TV
     // (até 6 h) enquanto busca os novos no WMS — assim Acumulado/Pausa/Pronto não ficam "—".
     if (!(c && c.data) && !this._movIdbLido && SkylineDash._idbGetFetch) {
