@@ -1727,6 +1727,7 @@ const ProducaoDash = {
           const pu = panel.users[i];
           const doTec = (r) => !!pu.match && this.matchesUserFilter(r.user, [pu.match]);
           if (foto.recebidosDia) u.recebido = foto.recebidosDia.filter((r) => r.prod === pu.prod).length;
+          else u.carregandoMov = true; // 04/12: movimentações ainda não chegaram → "…" na tela
           if (foto.recebidos) u.acumulado = foto.recebidos.filter((r) => r.prod === pu.prod).length;
           const novosBancada = (foto.recebidosNovos || []).filter((r) => r.prod === pu.prod).length;
           u.andamento = foto.reparo.filter((r) => r.status === "andamento" && doTec(r)).length;
@@ -1750,7 +1751,7 @@ const ProducaoDash = {
           (u) => `
         <tr>
           <td>${u.user}</td>
-          <td style="color:#694992;font-weight:700">${u.recebido}</td>
+          <td style="color:#694992;font-weight:700">${u.carregandoMov ? "…" : u.recebido}</td>
           <td style="color:#694992;font-weight:700">${u.acumulado ?? "—"}</td>
           <td>${u.andamento}</td>
           <td>${u.pausado}</td>

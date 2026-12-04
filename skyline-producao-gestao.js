@@ -649,27 +649,29 @@ const ProducaoGestao = {
         { recebido: 0, acumulado: null, finalizado: 0, pronto: 0, andamento: 0, pausado: 0, total: 0, workMs: 0 }
       );
 
+      // 04/12: enquanto as movimentações do WMS não chegaram, mostra "…" (e não 0) no Receb. Dia / Pronto
+      const carregandoMov = !homologOnly && end >= SkylineDash.todayISO() && !(fotoRows && fotoRows.recebido);
       tbody.innerHTML = list.map((s) => `
         <tr class="${s.match ? "" : "vaga"}">
           <td class="prod">PROD ${s.prod}</td>
           <td class="tec-name">${escapeHtml(s.nome)}</td>
-          <td class="v-rec" data-drill data-prod="${s.prod}" data-status="recebido">${s.recebido}</td>
+          <td class="v-rec" data-drill data-prod="${s.prod}" data-status="recebido" title="${carregandoMov ? "Carregando as movimentações do WMS…" : ""}">${carregandoMov ? "…" : s.recebido}</td>
           <td class="v-rec" data-drill data-prod="${s.prod}" data-status="acumulado">${s.acumulado ?? "—"}</td>
           <td class="v-rep" data-drill data-prod="${s.prod}" data-status="andamento">${s.andamento}</td>
           <td class="v-pau" data-drill data-prod="${s.prod}" data-status="pausado">${s.pausado}</td>
           <td class="v-fin" data-drill data-prod="${s.prod}" data-status="finalizado">${s.finalizado}</td>
-          <td class="v-pronto" data-drill data-prod="${s.prod}" data-status="pronto">${s.pronto}</td>
+          <td class="v-pronto" data-drill data-prod="${s.prod}" data-status="pronto">${carregandoMov ? "…" : s.pronto}</td>
           <td class="v-work">${fmtWorkTotal(s.workMs)}</td>
         </tr>
       `).join("") + `
         <tr class="total">
           <td colspan="2">Total ${POSICOES.length ? `PROD ${POSICOES[0].prod}–${POSICOES[POSICOES.length - 1].prod}` : ""}</td>
-          <td class="v-rec" data-drill data-prod="" data-status="recebido">${totals.recebido}</td>
+          <td class="v-rec" data-drill data-prod="" data-status="recebido">${carregandoMov ? "…" : totals.recebido}</td>
           <td class="v-rec" data-drill data-prod="" data-status="acumulado">${totals.acumulado ?? "—"}</td>
           <td class="v-rep" data-drill data-prod="" data-status="andamento">${totals.andamento}</td>
           <td class="v-pau" data-drill data-prod="" data-status="pausado">${totals.pausado}</td>
           <td class="v-fin" data-drill data-prod="" data-status="finalizado">${totals.finalizado}</td>
-          <td class="v-pronto" data-drill data-prod="" data-status="pronto">${totals.pronto}</td>
+          <td class="v-pronto" data-drill data-prod="" data-status="pronto">${carregandoMov ? "…" : totals.pronto}</td>
           <td class="v-work">${fmtWorkTotal(totals.workMs)}</td>
         </tr>`;
 
