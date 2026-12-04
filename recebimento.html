@@ -756,7 +756,12 @@
       const out = [];
       for (let off = 0, i = 0; i < 100; i++) {
         const qs = new URLSearchParams({ de, ate, endereco: "RECEBIMENTO", limite: "5000", offset: String(off) });
-        const res = await fetch(`${API_MOV}?${qs}`, { cache: "no-store", headers: { "x-api-key": key } });
+        let res;
+        for (let t = 1; t <= 4; t++) { // 04/12: limite do WMS (429) → espera a vez e tenta de novo
+          res = await fetch(`${API_MOV}?${qs}`, { cache: "no-store", headers: { "x-api-key": key } });
+          if (res.status !== 429 || t === 4) break;
+          await new Promise((r) => setTimeout(r, 20000 + Math.random() * 10000));
+        }
         if (!res.ok) throw new Error(`movimentações HTTP ${res.status}`);
         const j = await res.json();
         const itens = Array.isArray(j.itens) ? j.itens : SkylineDash.normalizeRows(j);
@@ -885,7 +890,7 @@
       try {
         entradas = await fetchEntradas(need.de, need.ate);
       } catch (err) {
-        movForaAte = Date.now() + 600000;
+        movForaAte = Date.now() + 30000; // 04/12: tenta de novo em 30 s (antes: 10 min e caía na regra da NF)
         throw err;
       }
       const [descPorImei, marcaSku] = await Promise.all([marcasPorImei(), marcasPorSkuNF(need.de, need.ate)]);
@@ -942,7 +947,18 @@
           renderDashboardNow();
           return;
         } catch (errBip) {
-          console.warn("[Recebimento] movimentações indisponíveis, usando api-rastreio-imei:", errBip?.message || errBip);
+          // 04/12: Recebido = o que a PESSOA bipou no dia (movimentações). Nunca cai para a regra da NF:
+          // mantém os últimos números das bipagens e tenta de novo em 30 s.
+          console.warn("[Recebimento] movimentações indisponíveis agora:", errBip?.message || errBip);
+          const hora = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+          if (allRows.length && fonteDados === "bipagem") {
+            SkylineDash.showStatus(statusEl, `WMS ocupado (limite de consultas) às ${hora} — mostrando as últimas bipagens; nova tentativa em 30 s.`, false);
+          } else {
+            SkylineDash.showStatus(statusEl, "Carregando as bipagens do recebimento no WMS… (o WMS está ocupado, nova tentativa em 30 s)", false);
+            ["kpiHoje", "kpiPeriodo"].forEach((id) => { document.getElementById(id).textContent = "…"; });
+          }
+          setTimeout(loadData, 30000);
+          return;
         }
         try {
           const ras = await loadRastreio(need);
