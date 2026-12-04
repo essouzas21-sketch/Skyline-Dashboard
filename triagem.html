@@ -1156,7 +1156,11 @@
       lastUserKeys = allUsers.map(([n]) => n);
       lastPeriodRows = rows;
       chartUsers = destroyChart(chartUsers);
-      const total = allUsers.reduce((acc, [, q]) => acc + q, 0) || 1;
+      // 04/12: % sobre TODOS os aparelhos triados no período (não só os já identificados)
+      const totalTriados = new Set(rows.map((r) => chaveAparelho(r))).size;
+      const identificados = allUsers.reduce((acc, [, q]) => acc + q, 0);
+      const pendentes = Math.max(0, totalTriados - identificados);
+      const total = totalTriados || 1;
       const max = allUsers.length ? allUsers[0][1] : 1;
       const tbody = document.getElementById("usersBody");
       tbody.innerHTML = allUsers.length
@@ -1165,7 +1169,8 @@
             <td class="${nome === "—" ? "sem-nome" : ""}">${escapeHtml(nome === "—" ? "Sem colaborador informado" : nome)}</td>
             <td class="qtd">${qtd}<span class="bar" style="width:${Math.max(4, Math.round((qtd / max) * 60))}px"></span></td>
             <td>${((qtd / total) * 100).toFixed(1).replace(".", ",")}%</td>
-          </tr>`).join("")
+          </tr>`).join("") + (pendentes ? `
+          <tr><td colspan="3" class="sem-nome" style="font-style:italic">Identificando no WMS quem triou ${pendentes} aparelho(s) — ${identificados} de ${totalTriados} já identificados</td></tr>` : "")
         : `<tr><td colspan="3" class="sem-nome">${rows.length ? `Buscando no WMS quem fez a triagem de ${rows.length} aparelho(s)…` : "Nenhuma triagem no período."}</td></tr>`;
       tbody.querySelectorAll("tr[data-idx]").forEach((tr) => {
         tr.addEventListener("click", () => {
@@ -1401,7 +1406,7 @@
      * quem triou cada aparelho (só busca de novo se a data da triagem mudar). Nada de baixar o rastreio inteiro.
      */
     const API_RASTREIO_WMS = "https://skywms-api-265182881354.southamerica-east1.run.app/functions/v1/api-rastreio-imei";
-    const TRI_CACHE_KEY = "skyline_triagem_usuarios_v1";
+    const TRI_CACHE_KEY = "skyline_triagem_usuarios_v2"; // 04/12: v2 descarta atribuições erradas pela movimentação
     let triCache = {};
     try { triCache = JSON.parse(localStorage.getItem(TRI_CACHE_KEY) || "{}") || {}; } catch (_) { triCache = {}; }
     function salvarTriCache() {
@@ -1468,7 +1473,10 @@
               faltam().forEach((raw) => {
                 const os = String(raw.hu ?? "").trim().toUpperCase();
                 const s = saida.get(os);
-                if (s && String(s.t) >= String(raw["Data Triagem"])) {
+                // 04/12: só vale a saída da triagem logo depois de triar (até 45 min) — quem tira depois
+                // (ex.: Orlando levando para outro setor) não é quem triou
+                const dt = new Date(s && s.t).getTime() - new Date(raw["Data Triagem"]).getTime();
+                if (s && dt >= -60000 && dt <= 45 * 60000) {
                   raw["Usuário triagem"] = s.u;
                   const k = chaveTri(raw);
                   if (k) triCache[k] = { u: s.u, t: String(raw["Data Triagem"]), em: Date.now() };
