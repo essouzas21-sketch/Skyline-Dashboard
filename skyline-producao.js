@@ -56,7 +56,8 @@ const ProducaoDash = {
     { prod: 13, nome: "André", match: "andre guilherme|andre.guilherme", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02", acumuladoSoReparo: true },
     { prod: 14, nome: "Allef", match: "allef|allef.moises", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02", acumuladoSoReparo: true }, // allef.moises@gruposkytech.com.br
     { prod: 15, nome: "João Vitor", match: "joao vitor|joao.vitor|joao victor|joao.victor", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02", acumuladoSoReparo: true },
-    { prod: 16, nome: "Thaís Mazoline", match: "thais mazoline|thais.mazoline|tais mazoline", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" },
+    { prod: 16, nome: "Thaís Mazoline", match: "thais mazoline|thais.mazoline|tais mazoline", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02",
+      ignorarReparo: ["OS007399"] }, // 04/12 16:20: OS007399 aberta no WMS desde 09:06 — não conta no Reparo
     { prod: 17, nome: "Nicolas", match: "nicolas baldiviezo|nicolas.baldiviezo", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" }, // nicolas.baldiviezo@gruposkytech.com.br
     // 04/12 08:45: PROD18 zerada (tudo recomeça a contar a partir daqui)
     { prod: 18, nome: "Dalisson", match: "dalisson|dalison", zeradoEm: "2026-12-04T08:45:00-03:00", desdeAcumulado: "2026-12-04",
