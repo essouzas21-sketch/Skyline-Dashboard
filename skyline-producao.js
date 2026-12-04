@@ -53,9 +53,9 @@ const ProducaoDash = {
     { prod: 10, nome: "Erick", match: "erick rodrigo|erick.rodrigo|erik rodrigo", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" }, // erick.rodrigo@gruposkytech.com.br
     { prod: 11, nome: "Douglas", match: "douglas domingos|douglas.domingos", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" }, // douglas.domingos@gruposkytech.com.br
     { prod: 12, nome: "Jorge", match: "jorge", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" },
-    { prod: 13, nome: "André", match: "andre guilherme|andre.guilherme", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" },
-    { prod: 14, nome: "Allef", match: "allef|allef.moises", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" }, // allef.moises@gruposkytech.com.br
-    { prod: 15, nome: "João Vitor", match: "joao vitor|joao.vitor|joao victor|joao.victor", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" },
+    { prod: 13, nome: "André", match: "andre guilherme|andre.guilherme", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02", acumuladoSoReparo: true },
+    { prod: 14, nome: "Allef", match: "allef|allef.moises", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02", acumuladoSoReparo: true }, // allef.moises@gruposkytech.com.br
+    { prod: 15, nome: "João Vitor", match: "joao vitor|joao.vitor|joao victor|joao.victor", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02", acumuladoSoReparo: true },
     { prod: 16, nome: "Thaís Mazoline", match: "thais mazoline|thais.mazoline|tais mazoline", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" },
     { prod: 17, nome: "Nicolas", match: "nicolas baldiviezo|nicolas.baldiviezo", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" }, // nicolas.baldiviezo@gruposkytech.com.br
     { prod: 18, nome: "Dalisson", match: "dalisson|dalison", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02",
@@ -1510,6 +1510,17 @@ const ProducaoDash = {
     [recebidosDia, recebidos, recebidosNovos].forEach((l) => {
       for (let i = l.length - 1; i >= 0; i--) if (pausadoDeOutro(l[i])) l.splice(i, 1);
     });
+    // 04/12 (só PROD13/14/15 — Produção 5): Acumulado não conta aparelho que ainda está aguardando triagem
+    // ou em gestão de peças (está na bancada, mas não está liberado para o técnico começar)
+    const statusRel = new Map();
+    (this._ultimoRawReparo || []).forEach((raw) => { const s = String(raw?.serial ?? "").trim(); if (s) statusRel.set(s, String(raw.status || "").toLowerCase()); });
+    const naoLiberado = (a) => {
+      const pos = this.POSICOES.find((q) => q.prod === a.prod);
+      if (!pos || !pos.acumuladoSoReparo) return false;
+      const st = String(a?._row?._workRaw?.status || statusRel.get(String(a?.serial ?? "").trim()) || "").toLowerCase();
+      return st === "aguardando_triagem" || st === "em_triagem" || st === "em_gestao_pecas";
+    };
+    for (let i = recebidos.length - 1; i >= 0; i--) if (naoLiberado(recebidos[i])) recebidos.splice(i, 1);
     // 03/12: Pronto = só o que a pessoa FINALIZOU no dia (período da tela), não o acumulado de dias anteriores.
     // (prontosTodos fica com a lista completa — a tela Bancadas usa para mostrar o que está fisicamente na bancada)
     const prontosTodos = prontos.slice();
