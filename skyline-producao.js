@@ -1092,7 +1092,10 @@ const ProducaoDash = {
     const base = this._movRaw;
     // 04/12: a base guardada continua valendo enquanto for atualizada (cada carga incremental renova "full");
     // antes ela vencia em 5 dias e TODAS as TVs voltavam a baixar tudo ao mesmo tempo e travavam no limite do WMS
-    const incremental = !!(base && base.de <= de && Date.now() - base.full < 30 * 86400 * 1000);
+    // 04/12: só é incremental se a base guardada vai até no máximo 3 dias atrás (ateDia). Base velha ou sem
+    // ateDia (ex.: TV com dados de 19/11) → carga nova, mas pequena (a partir do piso de 30/11)
+    const limiteAte = SkylineDash._isoAddDays(end, -3);
+    const incremental = !!(base && base.de <= de && base.ateDia && base.ateDia >= limiteAte && Date.now() - base.full < 30 * 86400 * 1000);
     // Sem nada guardado: espera alguns segundos aleatórios (as TVs não batem todas juntas na API)
     if (!incremental && !this._movJitterFeito) {
       this._movJitterFeito = true;
@@ -1146,7 +1149,7 @@ const ProducaoDash = {
           // no meio da paginação espera a vez (1/min) para não perder as páginas já baixadas.
           if (res.status === 429) {
             // 02/12: sem nada para mostrar (Acumulado "—"), espera a vez e insiste em vez de desistir
-            if ((pag === 0 && this._movRaw) || tent === 25) break;
+            if ((pag === 0 && this._movRaw && this._movRaw.ateDia && this._movRaw.ateDia >= end) || tent === 25) break;
             await new Promise((r) => setTimeout(r, 62000 + Math.random() * 8000));
             continue;
           }
@@ -1177,7 +1180,8 @@ const ProducaoDash = {
     } catch (err) {
       // Sem reserva pesada (não baixa o rastreio inteiro): usa o que já tem em memória
       console.warn("[Produção] movimentações de endereço indisponíveis:", err?.message || err);
-      return this._movRaw ? this.loadMovimentosEndereco([...this._movRaw.porId.values()], todos) : null;
+      // 04/12: só reaproveita a base se ela já tem o dia de hoje (senão a tela mostra "…" e não números de outro dia)
+      return this._movRaw && this._movRaw.ateDia && this._movRaw.ateDia >= end ? this.loadMovimentosEndereco([...this._movRaw.porId.values()], todos) : null;
     }
   },
 
@@ -1274,7 +1278,7 @@ const ProducaoDash = {
       this._movIdbLido = true;
       SkylineDash._idbGetFetch("mov_raw|v1").then((salvo) => {
         const d = salvo && salvo.data;
-        if (!d || !Array.isArray(d.itens) || Date.now() - (d.full || 0) > 30 * 86400 * 1000) return; // 02/12: abre já com os últimos endereços guardados (a carga nova chega em seguida)
+        if (!d || !Array.isArray(d.itens) || !d.ateDia || d.ateDia < SkylineDash._isoAddDays(SkylineDash.todayISO(), -1) || Date.now() - (d.full || 0) > 30 * 86400 * 1000) return; // 02/12: abre já com os últimos endereços guardados (a carga nova chega em seguida)
         const atual = this._movCache[k];
         if (atual && atual.data) return;
         this._movCache[k] = { at: atual?.at || 0, data: this.loadMovimentosEndereco(d.itens, todos), loading: !!atual?.loading };
