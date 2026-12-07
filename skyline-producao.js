@@ -1679,6 +1679,26 @@ const ProducaoDash = {
     for (let i = prontos.length - 1; i >= 0; i--) {
       if (!noPeriodo(diaFim(prontos[i])) && !bipouProntoNoDia(prontos[i])) prontos.splice(i, 1);
     }
+    // 07/12: PAUSADO PARA PEDIR PEÇA sai da contagem (Pausa) — volta sozinho quando o técnico retomar o
+    // reparo (status muda para em execução no WMS e passa a contar em Reparo).
+    // Pausa "por peça" = a última pausa foi registrada pela Gestão de Peças (Helen/Alexandre/Rafael) ou
+    // o pedido de peça (DATA_PEDIDO_SANKHYA / pedido do reparo) aconteceu a partir da última pausa.
+    {
+      const camposPausa = ["3 Pausa", "2 Pausa", "1 Pausa"];
+      const ehGestaoPecas = (u) => /^(helen|alexandre|rafael)/i.test(String(u || "").trim());
+      const pausadoPorPeca = (raw) => {
+        if (!raw) return false;
+        const campo = camposPausa.find((c) => raw[c]);
+        if (!campo) return false;
+        const tPausa = new Date(raw[campo]).getTime();
+        const quem = raw[`Usuario ${campo.replace(" Pausa", "")} pausa`];
+        if (ehGestaoPecas(quem)) return true;
+        const tPedido = raw.DATA_PEDIDO_SANKHYA ? new Date(raw.DATA_PEDIDO_SANKHYA).getTime() : NaN;
+        if (Number.isFinite(tPedido) && tPedido >= tPausa - 5 * 60000) return true;
+        return raw.etapa_origem === "reparo" && !!raw.peca_requisitada && String(raw.status || "").toLowerCase() === "pausado";
+      };
+      reparo = reparo.filter((r) => !(r.status === "pausado" && pausadoPorPeca(r._workRaw)));
+    }
     // 03/12: OS marcadas na PROD como "não está em reparo/pausa" (conferência física) saem de Reparo/Pausa
     const ignorar = new Set(this.POSICOES.flatMap((q) => q.ignorarReparo || []).map((x) => String(x).toUpperCase()));
     if (ignorar.size) reparo = reparo.filter((r) => !ignorar.has(String(r?._workRaw?.hu || r?.id || "").toUpperCase()));
