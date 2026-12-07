@@ -1684,7 +1684,7 @@
         if (i == null) return;
         const n = Math.max(1, (p.pecas || []).length);
         pedTec[i] += n;
-        (p.pecas && p.pecas.length ? p.pecas : ["(peça ainda não registrada)"]).forEach((nome) => pecasTec[i].push(`${p.os} · ${nome}`));
+        (p.pecas && p.pecas.length ? p.pecas : ["(peça ainda não registrada)"]).forEach((nome) => pecasTec[i].push(`${p.os} · ${nome}${p.adicional ? " (adicional)" : ""}`));
       });
       const tabHora = document.getElementById("tabHora");
       if (tabHora) {
@@ -1824,6 +1824,28 @@
             .map((a) => a.detalhe.peca || a.detalhe.sku_peca).filter(Boolean))];
           out.push({ os, data: e.data, tecnico: SkylineDash.normalizeUserName(tec || tecRep.get(os) || "—"), pecas });
         });
+        // 07/12: PEÇAS ADICIONAIS — peça solicitada para a OS depois que o reparo começou, sem o evento
+        // PEDIDO_PECA do reparo (ou mais de 2 h depois dele). Também contam em "Peças pedidas pelo reparo".
+        const iIni = ev.findIndex((e) => e.etapa === "REPARO" && e.evento === "INICIO");
+        if (iIni >= 0) {
+          const pedidosRep = ev.filter((e) => e.etapa === "REPARO" && e.evento === "PEDIDO_PECA").map((e) => new Date(e.data).getTime());
+          let grupo = null;
+          ev.forEach((a, j) => {
+            if (j <= iIni || a.etapa !== "GESTAO_PECAS" || a.evento !== "SOLICITAR" || !a.detalhe) return;
+            const t = new Date(a.data).getTime();
+            if (pedidosRep.some((p0) => t >= p0 - 60000 && t <= p0 + 2 * 3600000)) return; // já contada no pedido do reparo
+            const nome = a.detalhe.peca || a.detalhe.sku_peca;
+            if (!nome) return;
+            if (grupo && t - grupo.t <= 10 * 60000) { if (!grupo.p.pecas.includes(nome)) grupo.p.pecas.push(nome); return; }
+            let tec = null;
+            for (let k = j - 1; !tec && k >= 0; k--) {
+              const b = ev[k];
+              if (b.etapa === "REPARO" && b.usuario && !ehGestao(b.usuario)) tec = b.usuario;
+            }
+            grupo = { t, p: { os, data: a.data, tecnico: SkylineDash.normalizeUserName(tec || tecRep.get(os) || "—"), pecas: [nome], adicional: true } };
+            out.push(grupo.p);
+          });
+        }
       });
       // relatório: pedidos do reparo que o WMS ainda não trouxe (limite de consultas)
       (rep || []).forEach((raw) => {
