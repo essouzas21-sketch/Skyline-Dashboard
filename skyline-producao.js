@@ -52,7 +52,7 @@ const ProducaoDash = {
     { prod: 9, nome: "João Pedro", match: "joao pedro|joao.pedro", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" }, // joao.pedro@gruposkytech.com.br
     { prod: 10, nome: "Erick", match: "erick rodrigo|erick.rodrigo|erik rodrigo", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" }, // erick.rodrigo@gruposkytech.com.br
     { prod: 11, nome: "Douglas", match: "douglas domingos|douglas.domingos", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" }, // douglas.domingos@gruposkytech.com.br
-    { prod: 12, nome: "Jorge", match: "jorge", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" },
+    { prod: 12, nome: "Moisés", match: "moises souza|moises.souza|jorge", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02" }, // 07/12: Moisés assumiu a bancada do Jorge (sem zerar — mantém o que já estava)
     { prod: 13, nome: "André", match: "andre guilherme|andre.guilherme", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02", acumuladoSoReparo: true },
     { prod: 14, nome: "Allef", match: "allef|allef.moises", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02", acumuladoSoReparo: true }, // allef.moises@gruposkytech.com.br
     { prod: 15, nome: "João Vitor", match: "joao vitor|joao.vitor|joao victor|joao.victor", zeradoEm: "2026-12-02T09:45:00-03:00", desdeAcumulado: "2026-12-02", acumuladoSoReparo: true },
