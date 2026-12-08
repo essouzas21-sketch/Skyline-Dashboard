@@ -895,24 +895,39 @@ const ProducaoDash = {
   API_MOV_ENDERECOS: "https://skywms-api-265182881354.southamerica-east1.run.app/functions/v1/api-movimentacao-enderecos",
   MOV_LIMITE: 5000,
   MOV_MAX_PAGINAS: 120,
-  // 08/12: rodízio — cada tela consulta o WMS 1 vez a cada MOV_SLOTS minutos (no seu minuto)
-  MOV_SLOTS: 9,
+  // 08/12: rodízio em ordem fixa — 1 produção por minuto (ciclo de MOV_SLOTS minutos)
+  MOV_SLOTS: 6,
   _movMinhaVez() {
-    let id = this._telaId;
-    if (!id) {
-      try { id = localStorage.getItem("skyline_tela_slot"); } catch (_) { id = null; }
+    // 08/12: ORDEM FIXA — 1 produção por minuto, uma de cada vez:
+    // min 0 Produção 1 · min 1 Produção 2 · min 2 Produção 3 · min 3 Produção 4 · min 4 Produção 5 · min 5 Produção 6
+    // (a tela de Gestão e a da TV da mesma produção usam o mesmo minuto = 2 consultas, o limite do WMS)
+    const pag = (location.pathname.split("/").pop() || "").toLowerCase();
+    const ordem = [
+      ["producao-android1", "producao-diversas-1"],
+      ["producao-android2", "producao-diversas-2"],
+      ["producao-android3", "producao-diversas-3"],
+      ["producao-iphone-gestao", "producao-diversas-4"],
+      ["producao-android5", "producao-diversas-5"],
+      ["producao-6-gestao", "producao-iphone.html"]
+    ];
+    let minha = ordem.findIndex((g) => g.some((p) => pag.startsWith(p)));
+    if (minha < 0) {
+      // outras telas (Bancadas, CQE, Consolidado): minuto sorteado e guardado
+      let id = this._telaId;
       if (!id) {
-        id = String(Math.floor(Math.random() * 1e9));
-        try { localStorage.setItem("skyline_tela_slot", id); } catch (_) { /* sem storage */ }
+        try { id = localStorage.getItem("skyline_tela_slot"); } catch (_) { id = null; }
+        if (!id) {
+          id = String(Math.floor(Math.random() * 1e9));
+          try { localStorage.setItem("skyline_tela_slot", id); } catch (_) { /* sem storage */ }
+        }
+        this._telaId = id;
       }
-      // cada aba tem um deslocamento próprio (várias telas no mesmo computador não batem juntas)
-      id = String((Number(id) + Math.floor(Math.random() * 1000)) >>> 0);
-      this._telaId = id;
+      minha = Number(id) % this.MOV_SLOTS;
     }
+    this._movSlot = minha;
     const min = Math.floor(Date.now() / 60000);
-    const minha = Number(id) % this.MOV_SLOTS;
     if (min % this.MOV_SLOTS === minha) return true;
-    // 08/12: se no seu minuto o WMS recusou, tenta de novo no minuto seguinte (não espera mais 9 min)
+    // se no seu minuto o WMS recusou, tenta de novo no minuto seguinte (1 vez)
     return !!this._movRecusadoEm && min - this._movRecusadoEm === 1;
   },
   MOV_MAX_DIAS: 93,
@@ -1189,7 +1204,7 @@ const ProducaoDash = {
             if (pag === 0 && this._movRaw) {
               const agora = Math.floor(Date.now() / 60000);
               // só 1 nova tentativa (no minuto seguinte); se recusar de novo, espera a próxima volta
-              this._movRecusadoEm = (agora % this.MOV_SLOTS === Number(this._telaId) % this.MOV_SLOTS) ? agora : 0;
+              this._movRecusadoEm = (agora % this.MOV_SLOTS === this._movSlot) ? agora : 0;
               break;
             }
             if (tent === 25) break;
