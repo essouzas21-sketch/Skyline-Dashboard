@@ -895,6 +895,26 @@ const ProducaoDash = {
   API_MOV_ENDERECOS: "https://skywms-api-265182881354.southamerica-east1.run.app/functions/v1/api-movimentacao-enderecos",
   MOV_LIMITE: 5000,
   MOV_MAX_PAGINAS: 120,
+  // 08/12: rodízio — cada tela consulta o WMS 1 vez a cada MOV_SLOTS minutos (no seu minuto)
+  MOV_SLOTS: 9,
+  _movMinhaVez() {
+    let id = this._telaId;
+    if (!id) {
+      try { id = localStorage.getItem("skyline_tela_slot"); } catch (_) { id = null; }
+      if (!id) {
+        id = String(Math.floor(Math.random() * 1e9));
+        try { localStorage.setItem("skyline_tela_slot", id); } catch (_) { /* sem storage */ }
+      }
+      // cada aba tem um deslocamento próprio (várias telas no mesmo computador não batem juntas)
+      id = String((Number(id) + Math.floor(Math.random() * 1000)) >>> 0);
+      this._telaId = id;
+    }
+    const min = Math.floor(Date.now() / 60000);
+    const minha = Number(id) % this.MOV_SLOTS;
+    if (min % this.MOV_SLOTS === minha) return true;
+    // 08/12: se no seu minuto o WMS recusou, tenta de novo no minuto seguinte (não espera mais 9 min)
+    return !!this._movRecusadoEm && min - this._movRecusadoEm === 1;
+  },
   MOV_MAX_DIAS: 93,
   MOV_CACHE_MS: 240000, // 02/12: volta a ~4 min — com 1/min todas as TVs batiam no limite do WMS e o Acumulado sumia
   _MOV_CACHE_ANTIGO_MS: 240000, // 01/12: WMS limitado a 2 consultas/min — movimentações a cada ~4 min (reparo continua de 2 em 2)
@@ -1125,6 +1145,22 @@ const ProducaoDash = {
         console.warn("[Produção] movimentações compartilhadas indisponíveis:", err?.message || err);
       }
     }
+    // 08/12: RODÍZIO entre as telas. O WMS aceita só 2 consultas/min para TODAS as telas juntas; com ~18 TVs
+    // tentando todo minuto ninguém passava (dados parados desde a véspera). Agora cada tela só consulta o WMS
+    // no SEU minuto (1 a cada MOV_SLOTS min); nos outros minutos usa o que tem — e pega a carga mais nova que
+    // outra aba deste computador já gravou (o cache do aparelho é compartilhado entre as abas).
+    if (base && !this._movMinhaVez()) {
+      try {
+        const salvo = SkylineDash._idbGetFetch ? await SkylineDash._idbGetFetch("mov_raw|v1") : null;
+        const d = salvo && salvo.data;
+        if (d && Array.isArray(d.itens) && (d.full || 0) > (base.full || 0)) {
+          const porId = new Map();
+          d.itens.forEach((m) => porId.set(m && m.id != null ? `id:${m.id}` : JSON.stringify(m), m));
+          this._movRaw = { de: d.de, full: d.full, porId, ateDia: d.ateDia || null };
+        }
+      } catch (_) { /* sem cache */ }
+      return this.loadMovimentosEndereco([...this._movRaw.porId.values()], todos);
+    }
     const linhas = [];
     try {
       for (let pag = 0; pag < this.MOV_MAX_PAGINAS; pag++) {
@@ -1149,8 +1185,14 @@ const ProducaoDash = {
           // Limite do WMS (429): na 1ª página não insiste (usa o que já tem e tenta na próxima volta);
           // no meio da paginação espera a vez (1/min) para não perder as páginas já baixadas.
           if (res.status === 429) {
-            // 02/12: sem nada para mostrar (Acumulado "—"), espera a vez e insiste em vez de desistir
-            if ((pag === 0 && this._movRaw && this._movRaw.ateDia && this._movRaw.ateDia >= end) || tent === 25) break;
+            // 08/12: com base guardada, não insiste (espera o próximo minuto dela no rodízio)
+            if (pag === 0 && this._movRaw) {
+              const agora = Math.floor(Date.now() / 60000);
+              // só 1 nova tentativa (no minuto seguinte); se recusar de novo, espera a próxima volta
+              this._movRecusadoEm = (agora % this.MOV_SLOTS === Number(this._telaId) % this.MOV_SLOTS) ? agora : 0;
+              break;
+            }
+            if (tent === 25) break;
             await new Promise((r) => setTimeout(r, 62000 + Math.random() * 8000));
             continue;
           }
@@ -1182,7 +1224,8 @@ const ProducaoDash = {
       // Sem reserva pesada (não baixa o rastreio inteiro): usa o que já tem em memória
       console.warn("[Produção] movimentações de endereço indisponíveis:", err?.message || err);
       // 04/12: só reaproveita a base se ela já tem o dia de hoje (senão a tela mostra "…" e não números de outro dia)
-      return this._movRaw && this._movRaw.ateDia && this._movRaw.ateDia >= end ? this.loadMovimentosEndereco([...this._movRaw.porId.values()], todos) : null;
+      // 08/12: com o rodízio, mostra a última carga que tem (mesmo da véspera) em vez de "…"
+      return this._movRaw ? this.loadMovimentosEndereco([...this._movRaw.porId.values()], todos) : null;
     }
   },
 
