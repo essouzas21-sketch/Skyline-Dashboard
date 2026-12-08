@@ -204,7 +204,16 @@ window.SkylineLimite = {
     // Rastreio e movimentações: responde com os dados do coletor central (não gasta consulta do WMS)
     const metodo = String((init && init.method) || (input && typeof input !== "string" && input.method) || "GET").toUpperCase();
     if (metodo === "GET" && /\/functions\/v1\/(api-rastreio-imei|api-movimentacao-enderecos)(\?|$)/.test(u)) {
-      const direto = () => window.SkylineLimite.chamar(u, chamarWms);
+      // 08/12: movimentações nas telas de PRODUÇÃO já seguem o rodízio fixo (1 produção por minuto) —
+      // não passam pela fila local (ela segurava a vez por 1 a 5 min e a tela perdia o minuto dela)
+      const pagProd = (location.pathname.split("/").pop() || "").toLowerCase().startsWith("producao-");
+      const ehMov = /\/functions\/v1\/api-movimentacao-enderecos(\?|$)/.test(u);
+      // 08/12: nas telas de PRODUÇÃO o rastreio (confirmação de técnico / lista do CQE) fica com o que já está
+      // guardado — as 2 consultas/min do WMS ficam todas para as movimentações (Receb. Dia / Acumulado)
+      if (pagProd && !ehMov) {
+        return Promise.resolve(new Response(JSON.stringify({ sucesso: false, codigo: "LIMITE_LOCAL", mensagem: "Rastreio pausado nas telas de produção (limite do WMS)" }), { status: 429, headers: { "content-type": "application/json" } }));
+      }
+      const direto = () => (pagProd && ehMov ? chamarWms() : window.SkylineLimite.chamar(u, chamarWms));
       if (window.SKYLINE_COLETOR === false) return direto();
       return window.SkylineColetor.responder(u).then((r) => r || direto());
     }

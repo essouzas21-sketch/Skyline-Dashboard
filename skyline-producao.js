@@ -931,7 +931,7 @@ const ProducaoDash = {
     return !!this._movRecusadoEm && min - this._movRecusadoEm === 1;
   },
   MOV_MAX_DIAS: 93,
-  MOV_CACHE_MS: 240000, // 02/12: volta a ~4 min — com 1/min todas as TVs batiam no limite do WMS e o Acumulado sumia
+  MOV_CACHE_MS: 55000, // 08/12: olha a cada minuto — quem decide se busca no WMS é o rodízio (_movMinhaVez); com 4 min a tela pulava o minuto dela
   _MOV_CACHE_ANTIGO_MS: 240000, // 01/12: WMS limitado a 2 consultas/min — movimentações a cada ~4 min (reparo continua de 2 em 2)
   _movCache: {},
 
