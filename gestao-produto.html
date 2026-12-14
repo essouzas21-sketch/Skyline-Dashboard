@@ -9,7 +9,7 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
   <script src="skyline-version.js?v=3"></script>
-  <script src="skyline-dash.js?v=111"></script>
+  <script src="skyline-dash.js?v=113"></script>
   <script src="skyline-chaves.js?v=3"></script>
   <script src="skyline-rastreio.js?v=14"></script>
   <style>
@@ -1881,6 +1881,15 @@
           return !x || !x.__em || x.__em < new Date(dp).getTime();
         }).sort((a, b) => String(b.DATA_PEDIDO_SANKHYA).localeCompare(String(a.DATA_PEDIDO_SANKHYA))) // pedido mais recente primeiro
           .map((raw) => raw.hu);
+        // 14/12: peças COMPRADAS que ainda não foram faturadas no Sankhya (sem DATA_PEDIDO_SANKHYA) — o relatório
+        // não traz a data delas; busca a OS no rastreio (evento SOLICITAR com data/hora) para entrarem no gráfico
+        const semFaturar = rep.filter((raw) => {
+          if (!raw?.hu || raw.DATA_PEDIDO_SANKHYA || !raw.produto_requisitado_id) return false;
+          if (String(raw.status || "").toLowerCase() === "finalizado") return false;
+          const x = porOs.get(String(raw.hu).toUpperCase());
+          return !x || !x.__em || Date.now() - x.__em > 20 * 60000;
+        }).map((raw) => raw.hu);
+        semFaturar.forEach((os) => { if (!precisa.includes(os)) precisa.push(os); });
         r = precisa.length ? await SkylineRastreio.buscarPorOs(precisa, { max: 2 }) : await SkylineRastreio.rodizio({ ultimas: 5 });
       } catch (e) { r = null; }
       const itens = r?.itens || [];

@@ -206,10 +206,26 @@ window.SkylineLimite = {
     if (metodo === "GET" && /\/functions\/v1\/(api-rastreio-imei|api-movimentacao-enderecos)(\?|$)/.test(u)) {
       // 08/12: movimentações nas telas de PRODUÇÃO já seguem o rodízio fixo (1 produção por minuto) —
       // não passam pela fila local (ela segurava a vez por 1 a 5 min e a tela perdia o minuto dela)
-      const pagProd = (location.pathname.split("/").pop() || "").toLowerCase().startsWith("producao-");
+      const pagAtual = (location.pathname.split("/").pop() || "").toLowerCase();
+      const pagProd = pagAtual.startsWith("producao-");
       const ehMov = /\/functions\/v1\/api-movimentacao-enderecos(\?|$)/.test(u);
       // 08/12: nas telas de PRODUÇÃO o rastreio (confirmação de técnico / lista do CQE) fica com o que já está
       // guardado — as 2 consultas/min do WMS ficam todas para as movimentações (Receb. Dia / Acumulado)
+      // 14/12: RODÍZIO GERAL (ciclo de 8 min) — a chave do WMS aceita só 2 consultas/min para TODAS as telas.
+      // min 0–5 = Produção 1–6 (movimentações, controlado em skyline-producao.js) · min 6 = Triagem / Recebimento ·
+      // min 7 = demais telas (Gestão de Produto, Rastreio de Peças/IMEI, CQE, Consolidado, Bancadas…).
+      // Fora do seu minuto a tela usa o que já tem (resposta "aguardando a vez", sem gastar consulta do WMS).
+      if (!pagProd || /^producao-(bancadas|diversas-marcas)/.test(pagAtual)) {
+        const slotPag = /^(triagem|recebimento|imprimir-recebimento)/.test(pagAtual) ? 6 : 7;
+        const minAgora = Math.floor(Date.now() / 60000);
+        const vez = window.__skylineVezWms || (window.__skylineVezWms = { min: -1, n: 0 });
+        if (vez.min !== minAgora) { vez.min = minAgora; vez.n = 0; }
+        if (minAgora % 8 !== slotPag || vez.n >= 2) {
+          return Promise.resolve(new Response(JSON.stringify({ sucesso: false, codigo: "LIMITE_LOCAL", mensagem: "Aguardando a vez desta tela no rodízio do WMS" }), { status: 429, headers: { "content-type": "application/json" } }));
+        }
+        vez.n++;
+        return chamarWms();
+      }
       if (pagProd && !ehMov) {
         return Promise.resolve(new Response(JSON.stringify({ sucesso: false, codigo: "LIMITE_LOCAL", mensagem: "Rastreio pausado nas telas de produção (limite do WMS)" }), { status: 429, headers: { "content-type": "application/json" } }));
       }

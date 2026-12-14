@@ -896,7 +896,7 @@ const ProducaoDash = {
   MOV_LIMITE: 5000,
   MOV_MAX_PAGINAS: 120,
   // 08/12: rodízio em ordem fixa — 1 produção por minuto (ciclo de MOV_SLOTS minutos)
-  MOV_SLOTS: 6,
+  MOV_SLOTS: 8, // 14/12: ciclo de 8 min (0–5 Produções · 6 Triagem/Recebimento · 7 demais telas)
   _movMinhaVez() {
     // 08/12: ORDEM FIXA — 1 produção por minuto, uma de cada vez:
     // min 0 Produção 1 · min 1 Produção 2 · min 2 Produção 3 · min 3 Produção 4 · min 4 Produção 5 · min 5 Produção 6
@@ -911,24 +911,11 @@ const ProducaoDash = {
       ["producao-6-gestao", "producao-iphone.html"]
     ];
     let minha = ordem.findIndex((g) => g.some((p) => pag.startsWith(p)));
-    if (minha < 0) {
-      // outras telas (Bancadas, CQE, Consolidado): minuto sorteado e guardado
-      let id = this._telaId;
-      if (!id) {
-        try { id = localStorage.getItem("skyline_tela_slot"); } catch (_) { id = null; }
-        if (!id) {
-          id = String(Math.floor(Math.random() * 1e9));
-          try { localStorage.setItem("skyline_tela_slot", id); } catch (_) { /* sem storage */ }
-        }
-        this._telaId = id;
-      }
-      minha = Number(id) % this.MOV_SLOTS;
-    }
+    if (minha < 0) minha = 7; // 14/12: Bancadas, CQE, Consolidado… usam o minuto 7 do rodízio geral
     this._movSlot = minha;
     const min = Math.floor(Date.now() / 60000);
-    if (min % this.MOV_SLOTS === minha) return true;
-    // se no seu minuto o WMS recusou, tenta de novo no minuto seguinte (1 vez)
-    return !!this._movRecusadoEm && min - this._movRecusadoEm === 1;
+    // 14/12: sem nova tentativa no minuto seguinte — ele é a vez de outra tela (ciclo exato de 8 min)
+    return min % this.MOV_SLOTS === minha;
   },
   MOV_MAX_DIAS: 93,
   MOV_CACHE_MS: 55000, // 08/12: olha a cada minuto — quem decide se busca no WMS é o rodízio (_movMinhaVez); com 4 min a tela pulava o minuto dela
