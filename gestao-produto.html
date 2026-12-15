@@ -1876,10 +1876,22 @@
       const consultas = [["REPARO_PAUSADO", 0], extras[statusVolta % extras.length]];
       const idx = new Map(reg.itens.map((x, i) => [String(x.imei || x.os), i]));
       let mudou = false;
+      // 15/12: ao ABRIR a tela (TV recarregada) busca os pausados por peça na hora, sem esperar o minuto dela no rodízio
+      // (1 consulta só); depois segue o rodízio normal
+      const temRecente = reg.itens.some((x) => x && x.status === "REPARO_PAUSADO" && x.__em && Date.now() - x.__em < 20 * 60000);
+      const primeiraDireta = !buscarPedidosPorStatus._abriu && !temRecente && window.SkylineColetor && window.SkylineColetor._fetch;
+      buscarPedidosPorStatus._abriu = true;
       for (const [status, off] of consultas) {
         let j = null;
         try {
-          const res = await fetch(`${R.API}?${new URLSearchParams({ status, limite: "500", offset: String(off) })}`, { cache: "no-store", headers: { "x-api-key": key } });
+          const url = `${R.API}?${new URLSearchParams({ status, limite: "500", offset: String(off) })}`;
+          const opts = { cache: "no-store", headers: { "x-api-key": key } };
+          let res = primeiraDireta && status === "REPARO_PAUSADO" ? await window.SkylineColetor._fetch(url, opts) : await fetch(url, opts);
+          if (primeiraDireta && status === "REPARO_PAUSADO" && res.status === 429) {
+            // WMS ocupado: tenta de novo em 20 s (1 vez) para a TV não abrir com o gráfico vazio
+            await new Promise((ok) => setTimeout(ok, 20000));
+            res = await window.SkylineColetor._fetch(url, opts);
+          }
           if (res.ok) j = await res.json();
         } catch (_) { j = null; }
         if (!j) break; // não é a vez desta tela (ou limite do WMS): tenta na próxima atualização
