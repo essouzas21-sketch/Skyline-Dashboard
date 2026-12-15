@@ -1859,6 +1859,44 @@
     }
     const gpAtualizados = new Map(); // aparelho → data do pedido já atualizada no cache
     let rodizioInfo = null;
+    /**
+     * 15/12: busca no rastreio do WMS os aparelhos por STATUS (REPARO_PAUSADO sempre; os outros em rodízio) e junta no
+     * cache do rastreio. Cada página traz os eventos de Gestão de Peças (SOLICITAR = peça pedida, com data e hora).
+     * Fora do minuto da tela no rodízio do WMS a resposta é "aguardando a vez" → usa o que já tem guardado.
+     */
+    let statusVolta = 0;
+    async function buscarPedidosPorStatus() {
+      const R = SkylineRastreio;
+      const key = await R.chave();
+      if (!key) throw new Error("chave da api-rastreio-imei ausente");
+      const k = `ev|${JSON.stringify({})}`;
+      let reg = R._mem[k] || (await R._idbGet(k));
+      if (!reg || !Array.isArray(reg.itens)) reg = { at: 0, itens: [] };
+      const extras = [["EM_REPARO", 0], ["AGUARDANDO_GESTAO_PECAS", 0], ["AGUARDANDO_GESTAO_PECAS", 500]];
+      const consultas = [["REPARO_PAUSADO", 0], extras[statusVolta % extras.length]];
+      const idx = new Map(reg.itens.map((x, i) => [String(x.imei || x.os), i]));
+      let mudou = false;
+      for (const [status, off] of consultas) {
+        let j = null;
+        try {
+          const res = await fetch(`${R.API}?${new URLSearchParams({ status, limite: "500", offset: String(off) })}`, { cache: "no-store", headers: { "x-api-key": key } });
+          if (res.ok) j = await res.json();
+        } catch (_) { j = null; }
+        if (!j) break; // não é a vez desta tela (ou limite do WMS): tenta na próxima atualização
+        if (status !== "REPARO_PAUSADO") statusVolta++;
+        const agora = Date.now();
+        (Array.isArray(j.itens) ? j.itens : []).forEach((x) => {
+          x.__em = agora;
+          const c = String(x.imei || x.os);
+          if (idx.has(c)) reg.itens[idx.get(c)] = x;
+          else { idx.set(c, reg.itens.length); reg.itens.push(x); }
+          mudou = true;
+        });
+      }
+      if (mudou) { R._mem[k] = reg; R._idbSet(k, reg); }
+      return { itens: reg.itens, novo: mudou };
+    }
+
     async function carregarPedidosRastreio() {
       if (typeof SkylineRastreio === "undefined") throw new Error("skyline-rastreio.js não carregado");
       // 01/12: WMS limitado a 2 consultas/min — rodízio (1 página por atualização, os aparelhos
@@ -1890,7 +1928,11 @@
           return !x || !x.__em || Date.now() - x.__em > 20 * 60000;
         }).map((raw) => raw.hu);
         semFaturar.forEach((os) => { if (!precisa.includes(os)) precisa.push(os); });
-        r = precisa.length ? await SkylineRastreio.buscarPorOs(precisa, { max: 2 }) : await SkylineRastreio.rodizio({ ultimas: 5 });
+        // 15/12: os pedidos de peça do dia ficam nos aparelhos com status REPARO_PAUSADO (técnico pausou por peça),
+        // AGUARDANDO_GESTAO_PECAS e EM_REPARO (peça já chegou). Busca POR STATUS (poucas páginas, com os eventos
+        // SOLICITAR de cada peça, faturada ou não) em vez de procurar OS por OS — assim aparecem TODAS as peças pedidas.
+        r = await buscarPedidosPorStatus();
+        if (r && !r.novo && precisa.length) r = await SkylineRastreio.buscarPorOs(precisa, { max: 2 });
       } catch (e) { r = null; }
       const itens = r?.itens || [];
       rodizioInfo = r;
