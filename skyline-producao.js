@@ -1740,7 +1740,9 @@ const ProducaoDash = {
         if (ehGestaoPecas(quem)) return true;
         const tPedido = raw.DATA_PEDIDO_SANKHYA ? new Date(raw.DATA_PEDIDO_SANKHYA).getTime() : NaN;
         if (Number.isFinite(tPedido) && tPedido >= tPausa - 5 * 60000) return true;
-        return raw.etapa_origem === "reparo" && !!raw.peca_requisitada && String(raw.status || "").toLowerCase() === "pausado";
+        // 16/12: QUALQUER aparelho pausado aguardando peça sai da Pausa — inclusive quando a peça foi pedida
+        // antes da pausa (triagem / retorno). A coluna Pausa fica só com as pausas sem peça.
+        return !!raw.peca_requisitada && String(raw.status || "").toLowerCase() === "pausado";
       };
       reparo = reparo.filter((r) => !(r.status === "pausado" && pausadoPorPeca(r._workRaw)));
     }
